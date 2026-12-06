@@ -1,0 +1,51 @@
+[package]
+name = "emby-mpv-desktop-client"
+version = "0.2.1"
+description = "Embyv — Dark-theme Emby + mpv Desktop Media Client"
+authors = ["Embyv Team"]
+edition = "2021"
+default-run = "Embyv"
+
+[[bin]]
+name = "Embyv"
+path = "src/main.rs"
+
+[lib]
+name = "emby_mpv_desktop_client_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[features]
+custom-protocol = ["tauri/custom-protocol"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon"] }
+tauri-plugin-opener = "2"
+tauri-plugin-dialog = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["full"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream", "gzip"] }
+futures-util = "0.3"
+quick-xml = "0.42"
+flate2 = "1"
+base64 = "0.22"
+sha2 = "0.11"
+uuid = { version = "1", features = ["v4", "serde"] }
+thiserror = "2"
+anyhow = "1"
+url = "2"
+raw-window-handle = "0.6"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = [
+  "Win32_Foundation",
+  "Win32_UI_WindowsAndMessaging",
+  "Win32_UI_Input_KeyboardAndMouse",
+  "Win32_UI_Shell",
+  "Win32_Graphics_Gdi",
+  "Win32_System_Threading",
+  "Win32_Storage_FileSystem",
+] }

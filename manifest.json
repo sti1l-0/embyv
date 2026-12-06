@@ -1,0 +1,578 @@
+{
+  "deliverable": "桌面端影视媒体库客户端 · 界面设计稿",
+  "kind": "UI design spec (1:1 page exports)",
+  "theme": "dark",
+  "mainCanvas": "1600x970 px = 1280x776 logical",
+  "playerCanvas": "2560x1440 px = 2048x1152 logical",
+  "scale": 1.25,
+  "pages": 63,
+  "files": [
+    {
+      "file": "01_home.png",
+      "title": "首页",
+      "width": 1600,
+      "height": 970,
+      "logical": "1280x776",
+      "bytes": 1454904,
+      "sha256": "50a86a32a511208f"
+    },
+    {
+      "file": "02_home_scrolled.png",
+      "title": "首页-滚动后",
+      "width": 1600,
+      "height": 970,
+      "logical": "1280x776",
+      "bytes": 2549394,
+      "sha256": "f97c3a9be19736c5"
+    },
+    {
+      "file": "03_favorites_empty.png",
+      "title": "收藏-空态",
+      "width": 1600,
+      "height": 970,
+      "logical": "1280x776",
+      "bytes": 352503,
+      "sha256": "b5b08a9b14f9f047"
+    },
+    {
+      "file": "04_aggregate_continue.png",
+      "title": "聚合视界-继续播放",
+      "width": 1600,
+      "height": 970,
+      "logical": "1280x776",
+      "bytes": 505709,
+      "sha256": "9f2ac5a1bd840237"
+    },
+    {
+      "file": "05_aggregate_sort_menu.png",
+      "title": "聚合视界-显示与排序浮层",
+      "width": 1600,
+      "height": 970,
+      "logical": "1280x776",
+      "bytes": 499605,
+      "sha256": "10c2403c080120e8"
+    },
+    {
+      "file": "06_aggregate_favorites_empty.png",
+      "title": "聚合视界-收藏空态",
+      "width": 1600,
+      "height": 970,
+      "logical": "1280x776",
+      "bytes": 340897,
+      "sha256": "fdb5c0e9dbba1890"
+    },
+    {
+      "file": "07_aggregate_library.png",
+      "title": "聚合视界-媒体库",
+      "width": 1600,
+      "height": 970,
+      "logical": "1280x776",
+      "bytes": 532388,
+      "sha256": "7cdb4a441ce0c8e8"
+    },
+    {
+      "file": "08_movies_library_grid.png",
+      "title": "影片库-网格",
+      "width": 1600,
+      "height": 970,
+      "logical": "1280x776",
+      "bytes": 1603863,
+      "sha256": "b0a5fe1a50a2a215"
+    },
+    {
+      "file": "09_movies_library_genres.png",
+      "title": "影片库-类型",
+      "width": 1600,
+      "height": 970,
+      "logical": "1280x776",
+      "bytes": 1059263,
+      "sha256": "0687c3fb59505a9f"
+    },
+    {
+      "file": "10_movies_library_tags.png",
+      "title": "影片库-标签",
+      "width": 1600,
+      "height": 970,
+      "logical": "1280x776",
+      "bytes": 284147,
+      "sha256": "2bd06893b4958d03"
+    },
+    {
+      "file": "11_movies_library_collections.png",
+      "title": "影片库-合集",
+      "width": 1600,
+      "height": 970,
+      "logical": "1280x776",
+      "bytes": 23742,
+      "sha256": "60757582a7f11f9e"
+    },
+    {
+      "file": "12_movies_library_folders.png",
+      "title": "影片库-文件夹",
+      "width": 1600,
+      "height": 970,
+      "logical": "1280x776",
+      "bytes": 25907,
+      "sha256": "4dce50ba428fb243"
+    },
+    {
+      "file": "13_movies_sort_dropdown.png",
+      "title": "排序下拉",
+      "width": 1600,
+      "height": 970,
+      "logical": "1280x776",
+      "bytes": 1379346,
+      "sha256": "498d60848f341a66"
+    },
+    {
+      "file": "14_movies_filter_panel.png",
+      "title": "筛选面板",
+      "width": 1600,
+      "height": 970,
+      "logical": "1280x776",
+      "bytes": 1035285,
+      "sha256": "de1a5b22c26eb7dd"
+    },
+    {
+      "file": "15_movies_list_view.png",
+      "title": "影片库-列表视图",
+      "width": 1600,
+      "height": 970,
+      "logical": "1280x776",
+      "bytes": 248447,
+      "sha256": "9d5cbe522885cbc9"
+    },
+    {
+      "file": "16_tvshows_library_grid.png",
+      "title": "剧集库-网格",
+      "width": 1600,
+      "height": 970,
+      "logical": "1280x776",
+      "bytes": 2451577,
+      "sha256": "faea14f69b8f0ab3"
+    },
+    {
+      "file": "17_movie_detail_hero.png",
+      "title": "影片详情-首屏",
+      "width": 1600,
+      "height": 970,
+      "logical": "1280x776",
+      "bytes": 1299896,
+      "sha256": "684d36b9416b9082"
+    },
+    {
+      "file": "17b_movie_detail_alt.png",
+      "title": "影片详情-另一部片变体",
+      "width": 1600,
+      "height": 970,
+      "logical": "1280x776",
+      "bytes": 1963987,
+      "sha256": "92b3ca6efc41fb20"
+    },
+    {
+      "file": "18_movie_detail_scrolled.png",
+      "title": "影片详情-中段",
+      "width": 1600,
+      "height": 970,
+      "logical": "1280x776",
+      "bytes": 1102941,
+      "sha256": "35f4496551dfba9a"
+    },
+    {
+      "file": "19_movie_detail_album_tags.png",
+      "title": "影片详情-尾段",
+      "width": 1600,
+      "height": 970,
+      "logical": "1280x776",
+      "bytes": 539480,
+      "sha256": "300a1ca626f73c78"
+    },
+    {
+      "file": "20_movie_detail_media_info.png",
+      "title": "媒体信息卡组",
+      "width": 1600,
+      "height": 970,
+      "logical": "1280x776",
+      "bytes": 338496,
+      "sha256": "99473c0c3ecd1bb0"
+    },
+    {
+      "file": "21_movie_detail_more_menu.png",
+      "title": "详情页更多菜单",
+      "width": 1600,
+      "height": 970,
+      "logical": "1280x776",
+      "bytes": 1141323,
+      "sha256": "f9cf6edf2aeeb969"
+    },
+    {
+      "file": "22_movie_detail_audio_dropdown.png",
+      "title": "音频轨下拉",
+      "width": 1600,
+      "height": 970,
+      "logical": "1280x776",
+      "bytes": 1139101,
+      "sha256": "e643f1d21136501d"
+    },
+    {
+      "file": "23_movie_detail_subtitle_dropdown.png",
+      "title": "字幕轨下拉",
+      "width": 1600,
+      "height": 970,
+      "logical": "1280x776",
+      "bytes": 1148008,
+      "sha256": "decb98237c97aa43"
+    },
+    {
+      "file": "24_person_detail.png",
+      "title": "人物详情",
+      "width": 1600,
+      "height": 970,
+      "logical": "1280x776",
+      "bytes": 361019,
+      "sha256": "c0c9123c8acc9efd"
+    },
+    {
+      "file": "25_person_detail_scrolled.png",
+      "title": "人物详情-下段",
+      "width": 1600,
+      "height": 970,
+      "logical": "1280x776",
+      "bytes": 315370,
+      "sha256": "4ee0353e9722a0d4"
+    },
+    {
+      "file": "26_series_detail_hero.png",
+      "title": "剧集详情-首屏",
+      "width": 1600,
+      "height": 970,
+      "logical": "1280x776",
+      "bytes": 2005898,
+      "sha256": "2de47744f8421805"
+    },
+    {
+      "file": "27_series_season_dropdown.png",
+      "title": "季切换下拉",
+      "width": 1600,
+      "height": 970,
+      "logical": "1280x776",
+      "bytes": 1984615,
+      "sha256": "7af2f0ec4d992375"
+    },
+    {
+      "file": "28_series_jump_dialog.png",
+      "title": "跳至集数弹窗",
+      "width": 1600,
+      "height": 970,
+      "logical": "1280x776",
+      "bytes": 1541182,
+      "sha256": "726b181f393abd80"
+    },
+    {
+      "file": "29_series_episode_numbers.png",
+      "title": "选集数字条",
+      "width": 1600,
+      "height": 970,
+      "logical": "1280x776",
+      "bytes": 1725756,
+      "sha256": "bd3a26cee2ba67bd"
+    },
+    {
+      "file": "30_series_cast.png",
+      "title": "剧集详情-演职人员",
+      "width": 1600,
+      "height": 970,
+      "logical": "1280x776",
+      "bytes": 1235242,
+      "sha256": "ee94d441fa1eeb59"
+    },
+    {
+      "file": "31_collections_page.png",
+      "title": "合集库",
+      "width": 1600,
+      "height": 970,
+      "logical": "1280x776",
+      "bytes": 21207,
+      "sha256": "ab03143540adcba3"
+    },
+    {
+      "file": "32_collection_detail.png",
+      "title": "合集详情",
+      "width": 1600,
+      "height": 970,
+      "logical": "1280x776",
+      "bytes": 685330,
+      "sha256": "4d26c1d2af9817cf"
+    },
+    {
+      "file": "33_search_landing.png",
+      "title": "搜索-空态",
+      "width": 1600,
+      "height": 970,
+      "logical": "1280x776",
+      "bytes": 24455,
+      "sha256": "91bab0c6deb54be7"
+    },
+    {
+      "file": "34_search_results.png",
+      "title": "搜索-结果",
+      "width": 1600,
+      "height": 970,
+      "logical": "1280x776",
+      "bytes": 621682,
+      "sha256": "7f023d2631e786a8"
+    },
+    {
+      "file": "35_downloads_dialog.png",
+      "title": "下载列表弹窗",
+      "width": 1600,
+      "height": 970,
+      "logical": "1280x776",
+      "bytes": 706439,
+      "sha256": "66583087aef4f978"
+    },
+    {
+      "file": "36_user_server_panel.png",
+      "title": "服务器面板",
+      "width": 1600,
+      "height": 970,
+      "logical": "1280x776",
+      "bytes": 1332285,
+      "sha256": "547897c4efc2fd65"
+    },
+    {
+      "file": "37_server_panel_gear_menu.png",
+      "title": "服务器面板齿轮菜单",
+      "width": 1600,
+      "height": 970,
+      "logical": "1280x776",
+      "bytes": 1296382,
+      "sha256": "1c87b2a9da44a670"
+    },
+    {
+      "file": "38_add_server_dialog.png",
+      "title": "添加服务器弹窗",
+      "width": 1600,
+      "height": 970,
+      "logical": "1280x776",
+      "bytes": 1144294,
+      "sha256": "faf53e9a73f9f344"
+    },
+    {
+      "file": "39_settings_general.png",
+      "title": "设置-常规",
+      "width": 1600,
+      "height": 970,
+      "logical": "1280x776",
+      "bytes": 45887,
+      "sha256": "b9778791e75e978a"
+    },
+    {
+      "file": "40_settings_pro_dialog.png",
+      "title": "订阅版权益弹窗",
+      "width": 1600,
+      "height": 970,
+      "logical": "1280x776",
+      "bytes": 91696,
+      "sha256": "d7a9b273791e771f"
+    },
+    {
+      "file": "41_settings_pro_dialog_scrolled.png",
+      "title": "订阅版权益弹窗-滚动",
+      "width": 1600,
+      "height": 970,
+      "logical": "1280x776",
+      "bytes": 91696,
+      "sha256": "d7a9b273791e771f"
+    },
+    {
+      "file": "42_settings_account_dialog.png",
+      "title": "账号弹窗",
+      "width": 1600,
+      "height": 970,
+      "logical": "1280x776",
+      "bytes": 104159,
+      "sha256": "7c258e535acc6451"
+    },
+    {
+      "file": "43_settings_library.png",
+      "title": "设置-媒体库",
+      "width": 1600,
+      "height": 970,
+      "logical": "1280x776",
+      "bytes": 61623,
+      "sha256": "fe70b7a2172fb663"
+    },
+    {
+      "file": "44_settings_backup.png",
+      "title": "设置-备份与还原",
+      "width": 1600,
+      "height": 970,
+      "logical": "1280x776",
+      "bytes": 45237,
+      "sha256": "7c41fbb193bc7fa2"
+    },
+    {
+      "file": "45_settings_sync.png",
+      "title": "设置-同步",
+      "width": 1600,
+      "height": 970,
+      "logical": "1280x776",
+      "bytes": 39981,
+      "sha256": "05fd92290bbe8d46"
+    },
+    {
+      "file": "46_settings_network.png",
+      "title": "设置-网络",
+      "width": 1600,
+      "height": 970,
+      "logical": "1280x776",
+      "bytes": 34208,
+      "sha256": "c42c20f3943b2db9"
+    },
+    {
+      "file": "47_settings_interaction.png",
+      "title": "设置-默认与交互",
+      "width": 1600,
+      "height": 970,
+      "logical": "1280x776",
+      "bytes": 43086,
+      "sha256": "e8caed6472d13f3a"
+    },
+    {
+      "file": "48_settings_playback.png",
+      "title": "设置-播放配置",
+      "width": 1600,
+      "height": 970,
+      "logical": "1280x776",
+      "bytes": 59965,
+      "sha256": "fba54578d5319e68"
+    },
+    {
+      "file": "49_settings_playback_bottom.png",
+      "title": "设置-播放配置下段",
+      "width": 1600,
+      "height": 970,
+      "logical": "1280x776",
+      "bytes": 62439,
+      "sha256": "a47235f339b90fa1"
+    },
+    {
+      "file": "50_settings_cache.png",
+      "title": "设置-播放缓存",
+      "width": 1600,
+      "height": 970,
+      "logical": "1280x776",
+      "bytes": 59114,
+      "sha256": "b720e31ef100f03d"
+    },
+    {
+      "file": "51_settings_subtitle_style.png",
+      "title": "设置-字幕样式",
+      "width": 1600,
+      "height": 970,
+      "logical": "1280x776",
+      "bytes": 48486,
+      "sha256": "24b905994923ee76"
+    },
+    {
+      "file": "52_settings_external_player.png",
+      "title": "设置-外部播放器",
+      "width": 1600,
+      "height": 970,
+      "logical": "1280x776",
+      "bytes": 58525,
+      "sha256": "a64e2be767bc650b"
+    },
+    {
+      "file": "53_settings_danmaku.png",
+      "title": "设置-弹幕",
+      "width": 1600,
+      "height": 970,
+      "logical": "1280x776",
+      "bytes": 51450,
+      "sha256": "f70205ecd8a913dc"
+    },
+    {
+      "file": "54_settings_about.png",
+      "title": "设置-关于",
+      "width": 1600,
+      "height": 970,
+      "logical": "1280x776",
+      "bytes": 32321,
+      "sha256": "bcbe7fc2b63280fd"
+    },
+    {
+      "file": "55_player_fullscreen.png",
+      "title": "播放器-全屏控制条",
+      "width": 2560,
+      "height": 1440,
+      "logical": "2048x1152",
+      "bytes": 1968548,
+      "sha256": "4b630678fa424158"
+    },
+    {
+      "file": "56_player_settings_menu.png",
+      "title": "播放器-设置菜单",
+      "width": 2560,
+      "height": 1440,
+      "logical": "2048x1152",
+      "bytes": 2343607,
+      "sha256": "26bbf36923f41e76"
+    },
+    {
+      "file": "57_player_zoom_submenu.png",
+      "title": "播放器-缩放模式子菜单",
+      "width": 2560,
+      "height": 1440,
+      "logical": "2048x1152",
+      "bytes": 2729190,
+      "sha256": "88717cad2e10a838"
+    },
+    {
+      "file": "58_player_anime4k_submenu.png",
+      "title": "播放器-画面增强子菜单",
+      "width": 2560,
+      "height": 1440,
+      "logical": "2048x1152",
+      "bytes": 2800522,
+      "sha256": "c7d1c7ca9cb61986"
+    },
+    {
+      "file": "59_player_subtitle_settings_1.png",
+      "title": "播放器-字幕设置页1",
+      "width": 2560,
+      "height": 1440,
+      "logical": "2048x1152",
+      "bytes": 2541577,
+      "sha256": "d035434cf12c72c6"
+    },
+    {
+      "file": "60_player_subtitle_settings_2.png",
+      "title": "播放器-字幕设置页2",
+      "width": 2560,
+      "height": 1440,
+      "logical": "2048x1152",
+      "bytes": 1879534,
+      "sha256": "6141e1936a258538"
+    },
+    {
+      "file": "61_player_danmaku_settings.png",
+      "title": "播放器-弹幕设置",
+      "width": 2560,
+      "height": 1440,
+      "logical": "2048x1152",
+      "bytes": 2851273,
+      "sha256": "e8d1c5f6a8304c27"
+    },
+    {
+      "file": "62_player_stats.png",
+      "title": "播放器-统计信息",
+      "width": 2560,
+      "height": 1440,
+      "logical": "2048x1152",
+      "bytes": 2654163,
+      "sha256": "07c9468026adb91a"
+    }
+  ]
+}

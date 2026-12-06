@@ -1,0 +1,142 @@
+@import "tailwindcss";
+
+@theme {
+  --color-bg-canvas: #0b1118;
+  --color-bg-surface: #141920;
+  --color-bg-elevated: #181e26;
+  --color-bg-control: #20262e;
+  --color-bg-control-hover: #2a313b;
+  --color-pill-active: #434a54;
+  --color-accent-primary: #f5f7fa;
+  --color-accent-server: #52b54b;
+  --color-accent-star: #f5b82e;
+  --color-accent-danger: #ff5a5f;
+  --radius-badge: 6px;
+  --radius-thumb: 10px;
+  --radius-poster: 12px;
+  --radius-dropdown: 14px;
+  --radius-card: 16px;
+  --radius-dialog: 20px;
+}
+
+:root {
+  color-scheme: dark;
+
+  /* Core Canvas & Surfaces (`DESIGN_SPEC_MVP.md` §1.1) */
+  --bg-canvas: #0b1118;
+  --bg-ambient-tint: rgba(11, 17, 24, 0.72);
+  --bg-surface: #141920;
+  --bg-card: #141920;
+  --bg-card-subtle: rgba(255, 255, 255, 0.04);
+  --bg-elevated: #181e26;
+  --bg-control: #20262e;
+  --bg-control-hover: #2a313b;
+  --bg-pill-active: #434a54;
+  --bg-menu-item-active: rgba(255, 255, 255, 0.12);
+
+  /* Glassmorphism Surfaces */
+  --glass-appbar-pill: rgba(20, 25, 32, 0.56);
+  --glass-popover: rgba(26, 31, 38, 0.82);
+  --glass-player-menu: rgba(18, 22, 28, 0.86);
+  --blur-pill: blur(20px) saturate(140%);
+  --blur-popover: blur(28px) saturate(150%);
+
+  /* Primary & Semantic Accents */
+  --cta-bg: #f5f7fa;
+  --cta-bg-hover: #ffffff;
+  --cta-fg: #0e1318;
+  --cta-resume-track: #c2c7ce;
+  --accent-emby: #52b54b;
+  --accent-star: #f5b82e;
+  --accent-danger: #ff5a5f;
+
+  /* Borders & Dividers */
+  --border-subtle: rgba(255, 255, 255, 0.08);
+  --border-default: rgba(255, 255, 255, 0.12);
+  --border-strong: rgba(255, 255, 255, 0.22);
+  --border-focus: rgba(255, 255, 255, 0.48);
+
+  /* Typography Colors */
+  --text-primary: #f5f7fa;
+  --text-secondary: rgba(255, 255, 255, 0.65);
+  --text-muted: rgba(255, 255, 255, 0.42);
+  --text-inverse: #0e1318;
+
+  /* Shadows */
+  --shadow-popover: 0 12px 32px rgba(0, 0, 0, 0.48), 0 2px 8px rgba(0, 0, 0, 0.28);
+  --shadow-modal: 0 24px 64px rgba(0, 0, 0, 0.65);
+  --shadow-card-hover: 0 10px 24px rgba(0, 0, 0, 0.42);
+}
+
+html,
+body,
+#root {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+  font-family:
+    "HarmonyOS Sans SC", "PingFang SC", "Microsoft YaHei UI",
+    "Segoe UI Variable Text", system-ui, -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+}
+
+input,
+textarea {
+  user-select: text;
+}
+
+/* Transparent root override when running as the dedicated OSD WebviewWindow (`?window=player`) */
+html.player-osd-transparent,
+html.player-osd-transparent body,
+html.player-osd-transparent #root {
+  background-color: transparent !important;
+}
+
+/* Reusable Frosted Glass Utilities (`01_home.png`, `02_home_scrolled.png`, `13_movies_sort_dropdown.png`) */
+.glass-pill {
+  background: var(--glass-appbar-pill);
+  backdrop-filter: var(--blur-pill);
+  -webkit-backdrop-filter: var(--blur-pill);
+  border: 1px solid var(--border-default);
+}
+
+.glass-popover {
+  background: var(--glass-popover);
+  backdrop-filter: var(--blur-popover);
+  -webkit-backdrop-filter: var(--blur-popover);
+  border: 1px solid var(--border-default);
+  box-shadow: var(--shadow-popover);
+}
+
+/* Hide scrollbars on horizontal carousels (`继续观看`, `演职人员`, `选集`) */
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* Subtle dark scrollbars matching frameless desktop aesthetic */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.16);
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.28);
+}

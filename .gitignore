@@ -1,0 +1,58 @@
+# Dependencies
+node_modules/
+
+# Frontend & portable build outputs
+dist/
+dist-ssr/
+dist-portable/
+*.local
+
+# Rust / Tauri build artifacts
+src-tauri/target/
+src-tauri/gen/
+src-tauri/WixTools/
+
+# Runtime portable data, server credentials & local mpv binaries
+/data/
+/mpv/
+portable.mode
+servers.json
+servers.json.tmp
+settings.json
+settings.json.tmp
+danmaku_cache/
+
+# Binary executables, installers & release archives
+*.exe
+*.dll
+*.pdb
+*.msi
+*.zip
+*.7z
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# IDE & OS metadata
+.vscode/*
+!.vscode/extensions.json
+.idea/
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Logs & temporary files
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+*.tmp
+*.bak
