@@ -55,7 +55,8 @@ pub async fn mpv_set_volume(
     volume: f64,
     muted: Option<bool>,
 ) -> AppResult<()> {
-    state.mpv.set_volume(&app, volume, muted).await
+    let max_vol = state.config.get_settings().await.player.volume_max as f64;
+    state.mpv.set_volume(&app, volume, muted, max_vol).await
 }
 
 #[tauri::command]
@@ -126,6 +127,11 @@ pub async fn mpv_toggle_fullscreen(
     state: State<'_, AppState>,
 ) -> AppResult<bool> {
     state.mpv.toggle_fullscreen(&app).await
+}
+
+#[tauri::command]
+pub async fn mpv_focus_osd(app: AppHandle, state: State<'_, AppState>) -> AppResult<()> {
+    state.mpv.focus_osd(&app).await
 }
 
 #[tauri::command]

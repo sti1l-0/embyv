@@ -36,10 +36,10 @@
 
   /* Glassmorphism Surfaces */
   --glass-appbar-pill: rgba(20, 25, 32, 0.56);
-  --glass-popover: rgba(26, 31, 38, 0.82);
-  --glass-player-menu: rgba(18, 22, 28, 0.86);
+  --glass-popover: rgba(18, 22, 28, 0.96);
+  --glass-player-menu: rgba(18, 22, 28, 0.92);
   --blur-pill: blur(20px) saturate(140%);
-  --blur-popover: blur(28px) saturate(150%);
+  --blur-popover: blur(28px) saturate(145%);
 
   /* Primary & Semantic Accents */
   --cta-bg: #f5f7fa;
@@ -52,7 +52,7 @@
 
   /* Borders & Dividers */
   --border-subtle: rgba(255, 255, 255, 0.08);
-  --border-default: rgba(255, 255, 255, 0.12);
+  --border-default: rgba(255, 255, 255, 0.14);
   --border-strong: rgba(255, 255, 255, 0.22);
   --border-focus: rgba(255, 255, 255, 0.48);
 
@@ -63,9 +63,58 @@
   --text-inverse: #0e1318;
 
   /* Shadows */
-  --shadow-popover: 0 12px 32px rgba(0, 0, 0, 0.48), 0 2px 8px rgba(0, 0, 0, 0.28);
+  --shadow-popover: 0 16px 40px rgba(0, 0, 0, 0.62), 0 4px 12px rgba(0, 0, 0, 0.36);
   --shadow-modal: 0 24px 64px rgba(0, 0, 0, 0.65);
   --shadow-card-hover: 0 10px 24px rgba(0, 0, 0, 0.42);
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+
+  /* Core Light Canvas & Surfaces */
+  --bg-canvas: #f4f6fa;
+  --bg-ambient-tint: rgba(244, 246, 250, 0.88);
+  --bg-surface: #ffffff;
+  --bg-card: #ffffff;
+  --bg-card-subtle: rgba(15, 23, 42, 0.03);
+  --bg-elevated: #ffffff;
+  --bg-control: #eef2f7;
+  --bg-control-hover: #e2e8f0;
+  --bg-pill-active: #e2e8f0;
+  --bg-menu-item-active: rgba(15, 23, 42, 0.08);
+
+  /* Light Glassmorphism Surfaces */
+  --glass-appbar-pill: rgba(255, 255, 255, 0.86);
+  --glass-popover: rgba(255, 255, 255, 0.96);
+  --glass-player-menu: rgba(18, 22, 28, 0.92);
+  --blur-pill: blur(20px) saturate(150%);
+  --blur-popover: blur(28px) saturate(150%);
+
+  /* Primary & Semantic Accents */
+  --cta-bg: #0f172a;
+  --cta-bg-hover: #1e293b;
+  --cta-fg: #ffffff;
+  --cta-resume-track: #cbd5e1;
+  --accent-emby: #46a340;
+  --accent-star: #e5a319;
+  --accent-danger: #e5484d;
+
+  /* Borders & Dividers */
+  --border-subtle: rgba(15, 23, 42, 0.08);
+  --border-default: rgba(15, 23, 42, 0.12);
+  --border-strong: rgba(15, 23, 42, 0.22);
+  --border-focus: rgba(15, 23, 42, 0.45);
+
+  /* Typography Colors */
+  --text-primary: #0f172a;
+  --text-secondary: rgba(15, 23, 42, 0.68);
+  --text-muted: rgba(15, 23, 42, 0.48);
+  --text-inverse: #ffffff;
+
+  /* Shadows */
+  --shadow-popover: 0 14px 36px rgba(15, 23, 42, 0.14), 0 2px 8px rgba(15, 23, 42, 0.08);
+  --shadow-modal: 0 24px 64px rgba(15, 23, 42, 0.22);
+  --shadow-card-hover: 0 10px 24px rgba(15, 23, 42, 0.12);
 }
 
 html,
@@ -139,4 +188,347 @@ html.player-osd-transparent #root {
 
 ::-webkit-scrollbar-thumb:hover {
   background: rgba(255, 255, 255, 0.28);
+}
+
+/* ============================================================================
+ * Light Mode (`:root[data-theme="light"]`)
+ * Adapts hardcoded dark-palette Tailwind utilities across shell, sidebar,
+ * cards, popovers, dialogs, and Settings while leaving Dark Mode untouched.
+ * ============================================================================ */
+
+:root[data-theme="light"] ::-webkit-scrollbar-thumb {
+  background: rgba(15, 23, 42, 0.18);
+}
+
+:root[data-theme="light"] ::-webkit-scrollbar-thumb:hover {
+  background: rgba(15, 23, 42, 0.32);
+}
+
+/* 1. Core Canvas & Top App Bar */
+:root[data-theme="light"] [class~="bg-[#0B1118]"],
+:root[data-theme="light"] [class~="bg-[#0E1318]"] {
+  background-color: var(--bg-canvas) !important;
+}
+
+:root[data-theme="light"] [class~="bg-[#0B1118]/90"] {
+  background-color: rgba(244, 246, 250, 0.9) !important;
+  border-bottom: 1px solid rgba(15, 23, 42, 0.06);
+}
+
+:root[data-theme="light"] [class~="bg-[#0B1118]/75"] {
+  background-color: rgba(244, 246, 250, 0.85) !important;
+}
+
+:root[data-theme="light"] header[class~="from-[#0B1118]/65"] {
+  background-image: linear-gradient(
+    to bottom,
+    rgba(244, 246, 250, 0.88) 0%,
+    rgba(244, 246, 250, 0.42) 60%,
+    transparent 100%
+  ) !important;
+}
+
+/* 2. Ambient Home Backdrop & Detail Hero Masks */
+:root[data-theme="light"] .pointer-events-none.fixed.inset-0.z-0.overflow-hidden > img {
+  opacity: 0.16 !important;
+  filter: blur(68px) saturate(1.25) brightness(1.15) !important;
+}
+
+:root[data-theme="light"] .pointer-events-none.fixed.inset-0.z-0.overflow-hidden > div {
+  background: radial-gradient(
+    circle at 30% 22%,
+    rgba(244, 246, 250, 0.72) 0%,
+    rgba(244, 246, 250, 0.92) 72%,
+    rgba(244, 246, 250, 0.98) 100%
+  ) !important;
+}
+
+:root[data-theme="light"] .pointer-events-none.absolute.inset-x-0.top-0.z-0 > .absolute.inset-0 {
+  background:
+    linear-gradient(
+      to bottom,
+      rgba(244, 246, 250, 0.25) 0%,
+      rgba(244, 246, 250, 0.42) 38%,
+      rgba(244, 246, 250, 0.86) 72%,
+      #f4f6fa 100%
+    ),
+    linear-gradient(
+      to right,
+      rgba(244, 246, 250, 0.9) 0%,
+      rgba(244, 246, 250, 0.65) 36%,
+      rgba(244, 246, 250, 0.28) 68%,
+      rgba(244, 246, 250, 0.42) 100%
+    ) !important;
+}
+
+/* 3. Cards, Dialogs, Popovers & Surface Containers */
+:root[data-theme="light"] [class~="bg-[#141920]"],
+:root[data-theme="light"] [class~="bg-[#161B22]"],
+:root[data-theme="light"] [class~="bg-[#161C24]"],
+:root[data-theme="light"] [class~="bg-[#181E26]"],
+:root[data-theme="light"] [class~="bg-[#12161C]"],
+:root[data-theme="light"] [class~="bg-[#1A1F26]"],
+:root[data-theme="light"] [class~="bg-[#1B222C]"],
+:root[data-theme="light"] [class~="bg-[#1E2530]"],
+:root[data-theme="light"] [class~="bg-[#1E2631]"] {
+  background-color: #ffffff !important;
+}
+
+:root[data-theme="light"] [class~="bg-[#1A1F26]/95"],
+:root[data-theme="light"] [class~="bg-[#1A1F26]/90"],
+:root[data-theme="light"] [class~="bg-[#12161C]/92"],
+:root[data-theme="light"] [class~="bg-[#10161E]/95"],
+:root[data-theme="light"] [class~="bg-[#1C222B]/85"],
+:root[data-theme="light"] [class~="bg-[#1C222B]/78"],
+:root[data-theme="light"] [class~="bg-[#12161C]/70"] {
+  background-color: rgba(255, 255, 255, 0.96) !important;
+}
+
+:root[data-theme="light"] [class~="from-[#1F2631]"] {
+  background-image: linear-gradient(to bottom right, #eef2f7, #e2e8f0) !important;
+}
+
+/* 4. Interactive Controls, Inputs, Pills & Active Sidebar Items */
+:root[data-theme="light"] [class~="bg-[#20262E]"],
+:root[data-theme="light"] [class~="bg-[#22272E]"],
+:root[data-theme="light"] [class~="bg-[#262D36]"],
+:root[data-theme="light"] [class~="bg-[#282F38]"],
+:root[data-theme="light"] [class~="bg-[#2E353E]"] {
+  background-color: #eef2f7 !important;
+}
+
+:root[data-theme="light"] [class~="hover:bg-[#2A313B]"]:hover,
+:root[data-theme="light"] [class~="hover:bg-[#2C333C]"]:hover,
+:root[data-theme="light"] [class~="focus:bg-[#262C34]"]:focus {
+  background-color: #e2e8f0 !important;
+}
+
+:root[data-theme="light"] [class~="bg-[#363D46]"],
+:root[data-theme="light"] [class~="bg-[#3B424C]"],
+:root[data-theme="light"] [class~="bg-[#434A54]"] {
+  background-color: #e2e8f0 !important;
+}
+
+/* Subtle translucent white fills -> subtle dark slate fills */
+:root[data-theme="light"] [class~="bg-white/[0.02]"],
+:root[data-theme="light"] [class~="bg-white/[0.03]"],
+:root[data-theme="light"] [class~="bg-white/[0.04]"] {
+  background-color: rgba(15, 23, 42, 0.03) !important;
+}
+
+:root[data-theme="light"] [class~="bg-white/[0.05]"],
+:root[data-theme="light"] [class~="bg-white/[0.06]"] {
+  background-color: rgba(15, 23, 42, 0.05) !important;
+}
+
+:root[data-theme="light"] [class~="bg-white/[0.08]"],
+:root[data-theme="light"] [class~="bg-white/10"] {
+  background-color: rgba(15, 23, 42, 0.07) !important;
+}
+
+:root[data-theme="light"] [class~="bg-white/[0.12]"],
+:root[data-theme="light"] [class~="bg-white/[0.14]"],
+:root[data-theme="light"] [class~="bg-white/[0.16]"] {
+  background-color: rgba(15, 23, 42, 0.1) !important;
+}
+
+:root[data-theme="light"] [class~="hover:bg-white/[0.02]"]:hover,
+:root[data-theme="light"] [class~="hover:bg-white/[0.05]"]:hover,
+:root[data-theme="light"] [class~="hover:bg-white/[0.06]"]:hover,
+:root[data-theme="light"] [class~="hover:bg-white/[0.07]"]:hover {
+  background-color: rgba(15, 23, 42, 0.05) !important;
+}
+
+:root[data-theme="light"] [class~="hover:bg-white/[0.08]"]:hover,
+:root[data-theme="light"] [class~="hover:bg-white/[0.09]"]:hover,
+:root[data-theme="light"] [class~="hover:bg-white/[0.10]"]:hover,
+:root[data-theme="light"] [class~="hover:bg-white/[0.12]"]:hover,
+:root[data-theme="light"] [class~="hover:bg-white/[0.14]"]:hover {
+  background-color: rgba(15, 23, 42, 0.09) !important;
+}
+
+/* 5. Borders & Dividers */
+:root[data-theme="light"] [class~="border-white/[0.06]"],
+:root[data-theme="light"] [class~="border-white/[0.08]"],
+:root[data-theme="light"] [class~="border-white/[0.10]"] {
+  border-color: rgba(15, 23, 42, 0.08) !important;
+}
+
+:root[data-theme="light"] [class~="border-white/[0.12]"],
+:root[data-theme="light"] [class~="border-white/[0.14]"],
+:root[data-theme="light"] [class~="border-white/[0.15]"],
+:root[data-theme="light"] [class~="border-white/[0.16]"] {
+  border-color: rgba(15, 23, 42, 0.12) !important;
+}
+
+:root[data-theme="light"] [class~="border-white/[0.24]"],
+:root[data-theme="light"] [class~="border-white/[0.28]"],
+:root[data-theme="light"] [class~="border-white/45"] {
+  border-color: rgba(15, 23, 42, 0.24) !important;
+}
+
+:root[data-theme="light"] [class~="hover:border-white/[0.22]"]:hover,
+:root[data-theme="light"] [class~="hover:border-white/[0.24]"]:hover,
+:root[data-theme="light"] [class~="hover:border-white/25"]:hover,
+:root[data-theme="light"] [class~="focus:border-white/[0.48]"]:focus {
+  border-color: rgba(15, 23, 42, 0.28) !important;
+}
+
+:root[data-theme="light"] [class~="divide-white/[0.08]"] > :not(:first-child) {
+  border-color: rgba(15, 23, 42, 0.08) !important;
+}
+
+/* 6. Typography Colors */
+:root[data-theme="light"] [class~="text-[#F5F7FA]"],
+:root[data-theme="light"] [class~="text-[#F5F7FA]/95"],
+:root[data-theme="light"] [class~="text-[#F5F7FA]/90"],
+:root[data-theme="light"] [class~="text-white"],
+:root[data-theme="light"] [class~="text-white/90"],
+:root[data-theme="light"] [class~="text-white/85"] {
+  color: #0f172a !important;
+}
+
+:root[data-theme="light"] [class~="text-white/[0.82]"],
+:root[data-theme="light"] [class~="text-white/82"],
+:root[data-theme="light"] [class~="text-white/80"],
+:root[data-theme="light"] [class~="text-white/75"],
+:root[data-theme="light"] [class~="text-white/70"] {
+  color: rgba(15, 23, 42, 0.78) !important;
+}
+
+:root[data-theme="light"] [class~="text-white/65"],
+:root[data-theme="light"] [class~="text-white/[0.62]"],
+:root[data-theme="light"] [class~="text-white/60"],
+:root[data-theme="light"] [class~="text-white/55"],
+:root[data-theme="light"] [class~="text-white/50"] {
+  color: rgba(15, 23, 42, 0.62) !important;
+}
+
+:root[data-theme="light"] [class~="text-white/45"],
+:root[data-theme="light"] [class~="text-white/42"],
+:root[data-theme="light"] [class~="text-white/40"] {
+  color: rgba(15, 23, 42, 0.48) !important;
+}
+
+:root[data-theme="light"] [class~="hover:text-white"]:hover {
+  color: #0f172a !important;
+}
+
+:root[data-theme="light"] [class~="placeholder:text-white/40"]::placeholder,
+:root[data-theme="light"] [class~="placeholder:text-white/35"]::placeholder {
+  color: rgba(15, 23, 42, 0.42) !important;
+}
+
+/* 7. Primary Inverted CTA Buttons & Switches */
+:root[data-theme="light"] [class~="bg-[#F5F7FA]"],
+:root[data-theme="light"] [class~="bg-[#FFFFFF]"] {
+  background-color: #0f172a !important;
+}
+
+:root[data-theme="light"] [class~="bg-[#F5F7FA]"][class~="text-[#0E1318]"],
+:root[data-theme="light"] [class~="bg-[#FFFFFF]"][class~="text-[#0E1318]"],
+:root[data-theme="light"] [class~="bg-[#F5F7FA]"] *,
+:root[data-theme="light"] [class~="bg-[#FFFFFF]"] * {
+  color: #ffffff !important;
+}
+
+:root[data-theme="light"] [class~="hover:bg-white"]:hover {
+  background-color: #1e293b !important;
+}
+
+/* MonochromeSwitch tracks & thumbs */
+:root[data-theme="light"] [role="switch"][aria-checked="true"] {
+  background-color: #0f172a !important;
+  border-color: #0f172a !important;
+}
+
+:root[data-theme="light"] [role="switch"][aria-checked="false"] {
+  background-color: #cbd5e1 !important;
+  border-color: rgba(15, 23, 42, 0.16) !important;
+}
+
+:root[data-theme="light"] [role="switch"] > span {
+  background-color: #ffffff !important;
+}
+
+/* SettingsSlider thumb */
+:root[data-theme="light"] [class~="bg-white"][class~="rounded-full"] {
+  background-color: #ffffff !important;
+  border: 1.5px solid #0f172a;
+}
+
+/* 8. Preserve White Text on Colored/Dark Badges & Media Overlays */
+:root[data-theme="light"] [class~="bg-[#52B54B]"],
+:root[data-theme="light"] [class~="bg-[#52B54B]"] *,
+:root[data-theme="light"] [class~="bg-[#FF5A5F]"],
+:root[data-theme="light"] [class~="bg-[#FF5A5F]"] *,
+:root[data-theme="light"] [class~="from-[#AA5CC3]"],
+:root[data-theme="light"] [class*="bg-black/"][class~="text-white"],
+:root[data-theme="light"] [class*="bg-black/"] [class~="text-white"],
+:root[data-theme="light"] [class*="bg-black/"] [class~="text-[#F5F7FA]"] {
+  color: #ffffff !important;
+}
+
+:root[data-theme="light"] [class~="text-white"][class~="[text-shadow:0_2px_14px_rgba(0,0,0,0.72)]"] {
+  text-shadow: none !important;
+}
+
+/* 9. Home Hero Carousel Banner — preserve cinema contrast & blend bottom edge in Light Mode */
+:root[data-theme="light"] .home-hero-banner .home-hero-scrim-bottom {
+  background: linear-gradient(
+    180deg,
+    rgba(11, 17, 24, 0.28) 0%,
+    rgba(11, 17, 24, 0.04) 28%,
+    rgba(11, 17, 24, 0.54) 76%,
+    rgba(244, 246, 250, 0.98) 100%
+  ) !important;
+}
+
+:root[data-theme="light"] .home-hero-banner .home-hero-title {
+  color: #ffffff !important;
+}
+
+:root[data-theme="light"] .home-hero-banner .home-hero-meta,
+:root[data-theme="light"] .home-hero-banner .home-hero-overview {
+  color: rgba(255, 255, 255, 0.9) !important;
+}
+
+:root[data-theme="light"] .home-hero-banner .home-hero-badge {
+  color: #ffffff !important;
+  background-color: rgba(15, 23, 42, 0.52) !important;
+  border-color: rgba(255, 255, 255, 0.24) !important;
+}
+
+:root[data-theme="light"] .home-hero-banner .home-hero-cta-primary {
+  background-color: #ffffff !important;
+  color: #0f172a !important;
+  border-color: transparent !important;
+}
+
+:root[data-theme="light"] .home-hero-banner .home-hero-cta-secondary {
+  background-color: rgba(15, 23, 42, 0.52) !important;
+  color: #ffffff !important;
+  border-color: rgba(255, 255, 255, 0.28) !important;
+}
+
+:root[data-theme="light"] .home-hero-banner .home-hero-cta-secondary:hover {
+  background-color: rgba(15, 23, 42, 0.72) !important;
+}
+
+:root[data-theme="light"] .home-hero-banner .home-hero-nav {
+  background-color: rgba(15, 23, 42, 0.56) !important;
+  color: #ffffff !important;
+  border-color: rgba(255, 255, 255, 0.24) !important;
+}
+
+:root[data-theme="light"] .home-hero-banner .home-hero-dot {
+  border: none !important;
+}
+
+:root[data-theme="light"] .home-hero-banner .home-hero-dot[class~="bg-white"] {
+  background-color: #ffffff !important;
+}
+
+:root[data-theme="light"] .home-hero-banner .home-hero-dot:not([class~="bg-white"]) {
+  background-color: rgba(255, 255, 255, 0.45) !important;
 }

@@ -10,6 +10,7 @@ import {
   Play,
 } from "lucide-react";
 import { cn, formatChineseRuntime, formatClockDuration, ticksToSeconds } from "@/lib/format";
+import { useHorizontalWheel } from "@/lib/useHorizontalWheel";
 import { buildEmbyImageUrl } from "@/services";
 import type { EmbyItem, EmbyServerAccount } from "@/types";
 import { TrackDropdown, type DropdownOption } from "./TrackDropdown";
@@ -215,6 +216,7 @@ export const SeriesEpisodeSection: React.FC<SeriesEpisodeSectionProps> = ({
   const [jumpModalOpen, setJumpModalOpen] = useState(false);
 
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const scrollContainerWheelRef = useHorizontalWheel(scrollContainerRef);
   const itemNodesRef = useRef<Map<string, HTMLElement>>(new Map());
   const [canScrollLeft, setCanScrollLeft] = useState(false);
   const [canScrollRight, setCanScrollRight] = useState(false);
@@ -362,15 +364,8 @@ export const SeriesEpisodeSection: React.FC<SeriesEpisodeSectionProps> = ({
           )}
 
           <div
-            ref={scrollContainerRef}
+            ref={scrollContainerWheelRef}
             onScroll={updateScrollEdges}
-            onWheel={(e) => {
-              const el = scrollContainerRef.current;
-              if (!el) return;
-              if (Math.abs(e.deltaY) > Math.abs(e.deltaX) && el.scrollWidth > el.clientWidth) {
-                el.scrollLeft += e.deltaY;
-              }
-            }}
             className="flex gap-[14px] overflow-x-auto pb-[6px] pt-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
           >
             {episodes.map((ep, idx) => (

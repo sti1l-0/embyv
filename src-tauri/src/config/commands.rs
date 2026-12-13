@@ -21,6 +21,7 @@ pub async fn config_save_settings(
     settings: AppSettings,
 ) -> AppResult<AppSettings> {
     let saved = state.config.save_settings(settings).await?;
+    state.mpv.set_volume_max(&app, saved.player.volume_max).await;
     let _ = state
         .system
         .update_boss_key(
@@ -39,6 +40,7 @@ pub async fn config_reset_settings(
     state: State<'_, AppState>,
 ) -> AppResult<AppSettings> {
     let reset = state.config.reset_settings().await?;
+    state.mpv.set_volume_max(&app, reset.player.volume_max).await;
     let _ = state
         .system
         .update_boss_key(

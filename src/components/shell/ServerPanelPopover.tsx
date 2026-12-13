@@ -1,4 +1,5 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { MoreHorizontal, Plus, Settings, Trash2, Check, RefreshCw } from "lucide-react";
 import { embyApi } from "@/services";
 import { useAppStore } from "@/stores/AppStore";
@@ -8,6 +9,33 @@ import { formatLastWatchedRelative } from "./browseBridge";
 
 interface ServerPanelPopoverProps {
   onClose: () => void;
+}
+
+const MENU_WIDTH = 144;
+const MENU_ESTIMATED_HEIGHT = 82;
+const VIEWPORT_MARGIN = 8;
+const ANCHOR_GAP = 4;
+
+function computeMenuPosition(
+  anchorEl: HTMLElement,
+  menuWidth = MENU_WIDTH,
+  menuHeight = MENU_ESTIMATED_HEIGHT,
+): { top: number; left: number } {
+  const rect = anchorEl.getBoundingClientRect();
+  const maxLeft = Math.max(VIEWPORT_MARGIN, window.innerWidth - menuWidth - VIEWPORT_MARGIN);
+  const left = Math.max(VIEWPORT_MARGIN, Math.min(rect.right - menuWidth, maxLeft));
+
+  let top = rect.bottom + ANCHOR_GAP;
+  if (top + menuHeight > window.innerHeight - VIEWPORT_MARGIN) {
+    const flippedTop = rect.top - menuHeight - ANCHOR_GAP;
+    if (flippedTop >= VIEWPORT_MARGIN) {
+      top = flippedTop;
+    } else {
+      top = Math.max(VIEWPORT_MARGIN, window.innerHeight - menuHeight - VIEWPORT_MARGIN);
+    }
+  }
+
+  return { top, left };
 }
 
 /**
@@ -25,15 +53,35 @@ export const ServerPanelPopover: React.FC<ServerPanelPopoverProps> = ({ onClose 
   } = useAppStore();
 
   const panelRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const anchorElRef = useRef<HTMLButtonElement | null>(null);
+
   const [menuServerId, setMenuServerId] = useState<string | null>(null);
+  const [menuPos, setMenuPos] = useState<{ top: number; left: number } | null>(null);
   const [gearOpen, setGearOpen] = useState(false);
   const [hideLastWatched, setHideLastWatched] = useState(false);
   const [switchingId, setSwitchingId] = useState<string | null>(null);
 
+  const closeServerMenu = useCallback(() => {
+    anchorElRef.current = null;
+    setMenuServerId(null);
+    setMenuPos(null);
+  }, []);
+
   useEffect(() => {
     const handleOutside = (event: MouseEvent) => {
-      if (panelRef.current && !panelRef.current.contains(event.target as Node)) {
+      const target = event.target as Node;
+      const insidePanel = panelRef.current?.contains(target) ?? false;
+      const insideMenu = menuRef.current?.contains(target) ?? false;
+
+      if (!insidePanel && !insideMenu) {
         onClose();
+        return;
+      }
+
+      if (!insideMenu && !anchorElRef.current?.contains(target)) {
+        closeServerMenu();
       }
     };
     const timer = window.setTimeout(() => {
@@ -43,7 +91,46 @@ export const ServerPanelPopover: React.FC<ServerPanelPopoverProps> = ({ onClose 
       window.clearTimeout(timer);
       document.removeEventListener("mousedown", handleOutside);
     };
-  }, [onClose]);
+  }, [onClose, closeServerMenu]);
+
+  useLayoutEffect(() => {
+    if (!menuServerId || !anchorElRef.current || !menuRef.current) return;
+    const width = menuRef.current.offsetWidth || MENU_WIDTH;
+    const height = menuRef.current.offsetHeight || MENU_ESTIMATED_HEIGHT;
+    setMenuPos(computeMenuPosition(anchorElRef.current, width, height));
+  }, [menuServerId]);
+
+  useEffect(() => {
+    if (!menuServerId) return;
+
+    const handleResize = () => {
+      const anchor = anchorElRef.current;
+      if (!anchor || !anchor.isConnected) {
+        closeServerMenu();
+        return;
+      }
+      const width = menuRef.current?.offsetWidth || MENU_WIDTH;
+      const height = menuRef.current?.offsetHeight || MENU_ESTIMATED_HEIGHT;
+      setMenuPos(computeMenuPosition(anchor, width, height));
+    };
+
+    const handleScroll = (event: Event) => {
+      if (menuRef.current && event.target instanceof Node && menuRef.current.contains(event.target)) {
+        return;
+      }
+      closeServerMenu();
+    };
+
+    const listEl = listRef.current;
+    listEl?.addEventListener("scroll", handleScroll, { passive: true });
+    window.addEventListener("scroll", handleScroll, true);
+    window.addEventListener("resize", handleResize);
+    return () => {
+      listEl?.removeEventListener("scroll", handleScroll);
+      window.removeEventListener("scroll", handleScroll, true);
+      window.removeEventListener("resize", handleResize);
+    };
+  }, [menuServerId, closeServerMenu]);
 
   const handleSelect = async (serverId: string) => {
     if (activeServer?.id === serverId) {
@@ -64,7 +151,7 @@ export const ServerPanelPopover: React.FC<ServerPanelPopoverProps> = ({ onClose 
 
   const handleRemove = async (e: React.MouseEvent, serverId: string) => {
     e.stopPropagation();
-    setMenuServerId(null);
+    closeServerMenu();
     try {
       const snap = await embyApi.removeServer(serverId);
       const nextActive =
@@ -74,6 +161,10 @@ export const ServerPanelPopover: React.FC<ServerPanelPopoverProps> = ({ onClose 
       await refreshServers();
     }
   };
+
+  const activeMenuServer = menuServerId
+    ? (servers.find((s) => s.id === menuServerId) ?? null)
+    : null;
 
   return (
     <div
@@ -86,7 +177,10 @@ export const ServerPanelPopover: React.FC<ServerPanelPopoverProps> = ({ onClose 
         <button
           type="button"
           title="服务器列表选项"
-          onClick={() => setGearOpen((prev) => !prev)}
+          onClick={() => {
+            closeServerMenu();
+            setGearOpen((prev) => !prev);
+          }}
           className="flex h-[30px] w-[30px] items-center justify-center rounded-full border border-white/[0.12] bg-white/[0.04] text-white/80 hover:bg-white/[0.10] hover:text-white transition"
         >
           <Settings className="h-3.5 w-3.5" />
@@ -134,7 +228,7 @@ export const ServerPanelPopover: React.FC<ServerPanelPopoverProps> = ({ onClose 
       <div className="my-2.5 -mx-3.5 h-px bg-white/[0.08]" />
 
       {/* Server List */}
-      <div className="flex max-h-[268px] flex-col gap-1.5 overflow-y-auto">
+      <div ref={listRef} className="flex max-h-[268px] flex-col gap-1.5 overflow-y-auto">
         {servers.length === 0 ? (
           <div className="py-5 text-center text-xs text-white/55">
             暂未配置 Emby 服务器
@@ -142,7 +236,6 @@ export const ServerPanelPopover: React.FC<ServerPanelPopoverProps> = ({ onClose 
         ) : (
           servers.map((srv) => {
             const isCurrent = activeServer?.id === srv.id;
-            const isMenuOpen = menuServerId === srv.id;
 
             return (
               <div
@@ -176,31 +269,20 @@ export const ServerPanelPopover: React.FC<ServerPanelPopoverProps> = ({ onClose 
                     title="更多操作"
                     onClick={(e) => {
                       e.stopPropagation();
-                      setMenuServerId((prev) => (prev === srv.id ? null : srv.id));
+                      const btn = e.currentTarget;
+                      if (menuServerId === srv.id) {
+                        closeServerMenu();
+                      } else {
+                        setGearOpen(false);
+                        anchorElRef.current = btn;
+                        setMenuServerId(srv.id);
+                        setMenuPos(computeMenuPosition(btn));
+                      }
                     }}
                     className="flex h-7 w-7 items-center justify-center rounded-full text-white/60 hover:bg-white/[0.10] hover:text-white transition"
                   >
                     <MoreHorizontal className="h-4 w-4" />
                   </button>
-
-                  {isMenuOpen && (
-                    <div
-                      onClick={(e) => e.stopPropagation()}
-                      className="glass-popover absolute right-0 top-8 z-50 w-36 rounded-[12px] p-1 text-xs"
-                    >
-                      <div className="truncate px-2.5 py-1.5 text-[11px] text-white/45 border-b border-white/[0.06]">
-                        {srv.username}
-                      </div>
-                      <button
-                        type="button"
-                        onClick={(e) => void handleRemove(e, srv.id)}
-                        className="mt-0.5 flex w-full items-center gap-2 rounded-[8px] px-2.5 py-2 text-left text-[#FF5A5F] hover:bg-[#FF5A5F]/15 transition"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                        <span>删除服务器</span>
-                      </button>
-                    </div>
-                  )}
                 </div>
               </div>
             );
@@ -222,6 +304,34 @@ export const ServerPanelPopover: React.FC<ServerPanelPopoverProps> = ({ onClose 
         <Plus className="h-4 w-4 stroke-[2]" />
         <span>添加服务器</span>
       </button>
+
+      {activeMenuServer &&
+        menuPos &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div
+            ref={menuRef}
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              top: menuPos.top,
+              left: menuPos.left,
+            }}
+            className="glass-popover fixed z-[100] w-36 rounded-[12px] p-1 text-xs text-[#F5F7FA]"
+          >
+            <div className="truncate px-2.5 py-1.5 text-[11px] text-white/45 border-b border-white/[0.06]">
+              {activeMenuServer.username}
+            </div>
+            <button
+              type="button"
+              onClick={(e) => void handleRemove(e, activeMenuServer.id)}
+              className="mt-0.5 flex w-full items-center gap-2 rounded-[8px] px-2.5 py-2 text-left text-[#FF5A5F] hover:bg-[#FF5A5F]/15 transition"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              <span>删除服务器</span>
+            </button>
+          </div>,
+          document.body,
+        )}
     </div>
   );
 };

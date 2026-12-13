@@ -7,12 +7,8 @@ import {
   MpvLaunchErrorModal,
   PosterCard,
 } from "@/components/media";
-import { EmbyBrandIcon, EmbyvAppIcon } from "@/components/shell/EmbyBrandIcon";
-import {
-  getHomeAggregateMode,
-  onBrowseRefresh,
-  onHomeAggregateChange,
-} from "@/components/shell/browseBridge";
+import { EmbyvAppIcon } from "@/components/shell/EmbyBrandIcon";
+import { onBrowseRefresh } from "@/components/shell/browseBridge";
 import {
   embyApi,
   mpvApi,
@@ -20,13 +16,48 @@ import {
   resolveLogoUrl,
   resolvePosterUrl,
 } from "@/services";
-import { cn } from "@/lib/format";
+import { useHorizontalWheel } from "@/lib/useHorizontalWheel";
 import { useAppStore } from "@/stores/AppStore";
+import { HomeHeroCarousel } from "./HomeHeroCarousel";
 import type {
   EmbyItem,
   EmbyLibraryView,
+  HomeHeroSource,
   TopTabKey,
 } from "@/types";
+
+const MAX_HERO_ITEMS = 8;
+
+function hasHeroBackdrop(item: EmbyItem): boolean {
+  if (item.type !== "Movie" && item.type !== "Series") return false;
+  return (
+    (item.backdropImageTags?.length ?? 0) > 0 ||
+    (item.parentBackdropImageTags?.length ?? 0) > 0
+  );
+}
+
+function dedupeHeroItems(candidates: EmbyItem[], max = MAX_HERO_ITEMS): EmbyItem[] {
+  const seen = new Set<string>();
+  const result: EmbyItem[] = [];
+  for (const item of candidates) {
+    if (!hasHeroBackdrop(item) || seen.has(item.id)) continue;
+    seen.add(item.id);
+    result.push(item);
+    if (result.length >= max) break;
+  }
+  return result;
+}
+
+function interleaveLatestSections(sections: LibraryLatestSection[]): EmbyItem[] {
+  const interleaved: EmbyItem[] = [];
+  const maxLen = sections.reduce((acc, s) => Math.max(acc, s.items.length), 0);
+  for (let i = 0; i < maxLen; i += 1) {
+    for (const sec of sections) {
+      if (sec.items[i]) interleaved.push(sec.items[i]);
+    }
+  }
+  return interleaved;
+}
 
 interface HomePageProps {
   topTab?: TopTabKey;
@@ -38,30 +69,25 @@ interface LibraryLatestSection {
 }
 
 /**
- * Home, Favorites & Aggregate Overview Page (`01_home.png`, `02_home_scrolled.png`, `03_favorites_empty.png`, `04`–`07`)
+ * Home & Favorites Page (`01_home.png`, `02_home_scrolled.png`, `03_favorites_empty.png`)
  */
 export const HomePage: React.FC<HomePageProps> = ({ topTab = "home" }) => {
   const { activeServer, settings, setAddServerOpen, pushRoute } = useAppStore();
-
-  const [aggregateMode, setAggregateMode] = useState<boolean>(getHomeAggregateMode);
-  const [aggregateSubTab, setAggregateSubTab] = useState<"resume" | "favorites" | "library">(
-    "resume",
-  );
 
   const [views, setViews] = useState<EmbyLibraryView[]>([]);
   const [resumeItems, setResumeItems] = useState<EmbyItem[]>([]);
   const [latestSections, setLatestSections] = useState<LibraryLatestSection[]>([]);
   const [favoriteItems, setFavoriteItems] = useState<EmbyItem[]>([]);
+  const [heroFetchedItems, setHeroFetchedItems] = useState<EmbyItem[]>([]);
+  const [activeHeroItem, setActiveHeroItem] = useState<EmbyItem | null>(null);
+
+  const heroSource: HomeHeroSource = settings.library.homeHeroSource ?? "mixed";
 
   const [loadingHome, setLoadingHome] = useState(false);
   const [loadingFavorites, setLoadingFavorites] = useState(false);
   const [homeError, setHomeError] = useState<string | null>(null);
   const [mpvError, setMpvError] = useState<string | null>(null);
   const [refreshTick, setRefreshTick] = useState(0);
-
-  useEffect(() => {
-    return onHomeAggregateChange(setAggregateMode);
-  }, []);
 
   useEffect(() => {
     return onBrowseRefresh(() => {
@@ -168,15 +194,90 @@ export const HomePage: React.FC<HomePageProps> = ({ topTab = "home" }) => {
   }, [loadHomeData, refreshTick]);
 
   useEffect(() => {
-    if (topTab === "favorites" || (aggregateMode && aggregateSubTab === "favorites")) {
+    if (topTab === "favorites") {
       void loadFavoritesData();
     }
-  }, [topTab, aggregateMode, aggregateSubTab, loadFavoritesData, refreshTick]);
+  }, [topTab, loadFavoritesData, refreshTick]);
+
+  // Load dedicated Hero Carousel pool when source requires an Emby query (`mixed`, `topRated`, `random`, `favorites`)
+  useEffect(() => {
+    if (!activeServer || heroSource === "off" || heroSource === "latest") {
+      setHeroFetchedItems([]);
+      return;
+    }
+
+    let cancelled = false;
+    const fetchHeroPool = async () => {
+      try {
+        if (heroSource === "topRated" || heroSource === "mixed") {
+          const res = await embyApi.getItems({
+            recursive: true,
+            includeItemTypes: ["Movie", "Series"],
+            sortBy: "CommunityRating",
+            sortOrder: "Descending",
+            limit: 24,
+          });
+          if (!cancelled) setHeroFetchedItems(res.items);
+        } else if (heroSource === "random") {
+          const res = await embyApi.getItems({
+            recursive: true,
+            includeItemTypes: ["Movie", "Series"],
+            sortBy: "Random",
+            sortOrder: "Descending",
+            limit: 24,
+          });
+          if (!cancelled) setHeroFetchedItems(res.items);
+        } else if (heroSource === "favorites") {
+          const res = await embyApi.getItems({
+            recursive: true,
+            isFavorite: true,
+            includeItemTypes: ["Movie", "Series"],
+            sortBy: "DateCreated",
+            sortOrder: "Descending",
+            limit: 24,
+          });
+          if (!cancelled) setHeroFetchedItems(res.items);
+        }
+      } catch {
+        if (!cancelled) setHeroFetchedItems([]);
+      }
+    };
+
+    void fetchHeroPool();
+    return () => {
+      cancelled = true;
+    };
+  }, [activeServer, heroSource, refreshTick]);
+
+  // Resolve final deduplicated Hero Carousel items (always Movies/Series with crisp 16:9 backdrop)
+  const heroItems = useMemo(() => {
+    if (!activeServer || heroSource === "off") return [];
+    const latestPool = interleaveLatestSections(latestSections);
+
+    if (heroSource === "latest") {
+      return dedupeHeroItems(latestPool);
+    }
+
+    if (heroSource === "mixed") {
+      const mixedPool: EmbyItem[] = [];
+      const maxLen = Math.max(latestPool.length, heroFetchedItems.length);
+      for (let i = 0; i < maxLen; i += 1) {
+        if (latestPool[i]) mixedPool.push(latestPool[i]);
+        if (heroFetchedItems[i]) mixedPool.push(heroFetchedItems[i]);
+      }
+      return dedupeHeroItems(mixedPool);
+    }
+
+    const primary = dedupeHeroItems(heroFetchedItems);
+    // Fallback to latest arrivals if e.g. user picked Favorites but has none with backdrop yet
+    return primary.length > 0 ? primary : dedupeHeroItems(latestPool);
+  }, [activeServer, heroSource, latestSections, heroFetchedItems]);
 
   // Ambient featured backdrop URL (`01_home.png`: blurred featured poster/backdrop behind dark veil)
   const ambientImageUrl = useMemo(() => {
     if (!activeServer) return undefined;
     const candidate =
+      (heroSource !== "off" ? activeHeroItem : null) ??
       resumeItems[0] ??
       latestSections[0]?.items[0] ??
       favoriteItems[0];
@@ -185,7 +286,7 @@ export const HomePage: React.FC<HomePageProps> = ({ topTab = "home" }) => {
       resolveBackdropUrl(activeServer, candidate, 1280) ??
       resolvePosterUrl(activeServer, candidate, 640)
     );
-  }, [activeServer, resumeItems, latestSections, favoriteItems]);
+  }, [activeServer, heroSource, activeHeroItem, resumeItems, latestSections, favoriteItems]);
 
   // Quick lookup from viewId -> latest items so `LibraryEntryCard` always has 4 fallback posters if `previewPosters` is empty
   const latestMapByViewId = useMemo(() => {
@@ -287,11 +388,8 @@ export const HomePage: React.FC<HomePageProps> = ({ topTab = "home" }) => {
     [pushRoute],
   );
 
-  const handleHorizontalWheel = (e: React.WheelEvent<HTMLDivElement>) => {
-    if (Math.abs(e.deltaY) > Math.abs(e.deltaX) && e.currentTarget.scrollWidth > e.currentTarget.clientWidth) {
-      e.currentTarget.scrollLeft += e.deltaY;
-    }
-  };
+  const libraryStripWheelRef = useHorizontalWheel();
+  const homeResumeWheelRef = useHorizontalWheel();
 
   // 1. Welcome / No-Server Guide
   if (!activeServer) {
@@ -368,124 +466,8 @@ export const HomePage: React.FC<HomePageProps> = ({ topTab = "home" }) => {
 
       {/* Foreground Content */}
       <div className="relative z-10 px-9">
-        {aggregateMode ? (
-          /* 2A. Aggregate View (`04_aggregate_continue.png` – `07_aggregate_library.png`) */
-          <div>
-            <div className="mb-6 flex items-center justify-between">
-              <div className="glass-pill inline-flex h-[36px] items-center gap-0.5 rounded-full p-[3px]">
-                {(
-                  [
-                    { key: "resume", label: "继续播放" },
-                    { key: "favorites", label: "收藏" },
-                    { key: "library", label: "媒体库" },
-                  ] as const
-                ).map((seg) => (
-                  <button
-                    key={seg.key}
-                    type="button"
-                    onClick={() => setAggregateSubTab(seg.key)}
-                    className={cn(
-                      "h-[28px] rounded-full px-5 text-[12.5px] font-medium transition",
-                      aggregateSubTab === seg.key
-                        ? "bg-[#434A54] text-white"
-                        : "text-white/70 hover:text-white",
-                    )}
-                  >
-                    {seg.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {aggregateSubTab === "resume" && (
-              resumeItems.length === 0 ? (
-                <EmptyState
-                  title="暂无继续观看记录"
-                  actionLabel="刷新"
-                  onAction={() => setRefreshTick((t) => t + 1)}
-                />
-              ) : (
-                <section>
-                  <div className="mb-3.5 flex items-center gap-2 text-[15px] font-bold text-[#F5F7FA]">
-                    <EmbyBrandIcon size="sm" />
-                    <span>{activeServer.displayName}</span>
-                    <ChevronRight className="h-4 w-4 text-white/55" />
-                  </div>
-                  <div
-                    onWheel={handleHorizontalWheel}
-                    className="no-scrollbar flex gap-[18px] overflow-x-auto pb-2"
-                  >
-                    {resumeItems.map((item) => (
-                      <ContinueCard
-                        key={item.id}
-                        item={item}
-                        server={activeServer}
-                        onPlay={(it) => void handleDirectPlay(it)}
-                      />
-                    ))}
-                  </div>
-                </section>
-              )
-            )}
-
-            {aggregateSubTab === "favorites" && (
-              favoriteItems.length === 0 ? (
-                <EmptyState
-                  title="暂无数据"
-                  actionLabel="刷新"
-                  onAction={() => setRefreshTick((t) => t + 1)}
-                />
-              ) : (
-                <section>
-                  <div className="mb-3.5 flex items-center gap-2 text-[15px] font-bold text-[#F5F7FA]">
-                    <EmbyBrandIcon size="sm" />
-                    <span>{activeServer.displayName}</span>
-                    <span className="text-xs font-normal text-white/55">
-                      {favoriteItems.length} 项目
-                    </span>
-                  </div>
-                  <div className="grid grid-cols-7 gap-x-4 gap-y-[26px]">
-                    {favoriteItems.map((item) => (
-                      <PosterCard
-                        key={item.id}
-                        item={item}
-                        server={activeServer}
-                        onQuickPlay={(it) => void handleDirectPlay(it)}
-                        onFavoriteChanged={(target, fav) => {
-                          if (!fav) {
-                            setFavoriteItems((prev) => prev.filter((p) => p.id !== target.id));
-                          }
-                        }}
-                      />
-                    ))}
-                  </div>
-                </section>
-              )
-            )}
-
-            {aggregateSubTab === "library" && (
-              <section>
-                <div className="mb-3.5 flex items-center gap-2 text-[15px] font-bold text-[#F5F7FA]">
-                  <EmbyBrandIcon size="sm" />
-                  <span>{activeServer.displayName}</span>
-                  <ChevronRight className="h-4 w-4 text-white/55" />
-                </div>
-                <div className="flex flex-wrap gap-[18px]">
-                  {views.map((view) => (
-                    <LibraryEntryCard
-                      key={view.id}
-                      view={view}
-                      server={activeServer}
-                      fallbackItems={latestMapByViewId.get(view.id)}
-                      onClick={handleOpenLibraryView}
-                    />
-                  ))}
-                </div>
-              </section>
-            )}
-          </div>
-        ) : topTab === "favorites" ? (
-          /* 2B. Top-Bar Favorites View (`03_favorites_empty.png` + populated 7-col grid) */
+        {topTab === "favorites" ? (
+          /* 2A. Top-Bar Favorites View (`03_favorites_empty.png` + populated 7-col grid) */
           loadingFavorites && favoriteItems.length === 0 ? (
             <div className="flex min-h-[420px] items-center justify-center">
               <Loader2 className="h-6 w-6 animate-spin text-white/55" />
@@ -564,6 +546,24 @@ export const HomePage: React.FC<HomePageProps> = ({ topTab = "home" }) => {
               </div>
             ) : (
               <>
+                {/* Row 0: Full-bleed Immersive Hero Poster Carousel (configurable in Settings → 媒体库) */}
+                {heroSource !== "off" && heroItems.length > 0 && (
+                  <HomeHeroCarousel
+                    items={heroItems}
+                    server={activeServer}
+                    source={heroSource}
+                    onPlay={(item) => void handleDirectPlay(item)}
+                    onOpenDetail={(item) => {
+                      if (item.type === "Series") {
+                        pushRoute({ kind: "series-detail", seriesId: item.id });
+                      } else {
+                        pushRoute({ kind: "movie-detail", itemId: item.id });
+                      }
+                    }}
+                    onActiveItemChange={setActiveHeroItem}
+                  />
+                )}
+
                 {/* Row 1: 媒体库 (`01_home.png`: 3+ entry cards with 4-strip collage + reflection) */}
                 {!settings.library.hideLibrarySection && views.length > 0 && (
                   <section>
@@ -571,7 +571,7 @@ export const HomePage: React.FC<HomePageProps> = ({ topTab = "home" }) => {
                       媒体库
                     </h2>
                     <div
-                      onWheel={handleHorizontalWheel}
+                      ref={libraryStripWheelRef}
                       className="no-scrollbar flex gap-[18px] overflow-x-auto pb-1"
                     >
                       {views.map((view) => (
@@ -594,7 +594,7 @@ export const HomePage: React.FC<HomePageProps> = ({ topTab = "home" }) => {
                       继续观看
                     </h2>
                     <div
-                      onWheel={handleHorizontalWheel}
+                      ref={homeResumeWheelRef}
                       className="no-scrollbar flex gap-[18px] overflow-x-auto pb-1"
                     >
                       {resumeItems.map((item) => (

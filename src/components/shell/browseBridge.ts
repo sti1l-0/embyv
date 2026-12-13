@@ -6,12 +6,10 @@ import { useCallback, useEffect, useState } from "react";
  */
 
 const BROWSE_REFRESH_EVENT = "emby-ui:browse-refresh";
-const HOME_AGGREGATE_EVENT = "emby-ui:home-aggregate";
 const COLLECTIONS_TAB_EVENT = "emby-ui:collections-tab";
 
 export type CollectionsTabKey = "boxsets" | "favorites";
 
-let aggregateActive = false;
 let currentCollectionsTab: CollectionsTabKey = "boxsets";
 
 export function emitBrowseRefresh(): void {
@@ -27,28 +25,6 @@ export function onBrowseRefresh(handler: () => void): () => void {
   const listener = () => handler();
   window.addEventListener(BROWSE_REFRESH_EVENT, listener);
   return () => window.removeEventListener(BROWSE_REFRESH_EVENT, listener);
-}
-
-export function getHomeAggregateMode(): boolean {
-  return aggregateActive;
-}
-
-export function setHomeAggregateMode(active: boolean): void {
-  aggregateActive = active;
-  if (typeof window !== "undefined") {
-    window.dispatchEvent(new CustomEvent<boolean>(HOME_AGGREGATE_EVENT, { detail: active }));
-  }
-}
-
-export function onHomeAggregateChange(handler: (active: boolean) => void): () => void {
-  if (typeof window === "undefined") {
-    return () => undefined;
-  }
-  const listener = (e: Event) => {
-    handler(Boolean((e as CustomEvent<boolean>).detail));
-  };
-  window.addEventListener(HOME_AGGREGATE_EVENT, listener);
-  return () => window.removeEventListener(HOME_AGGREGATE_EVENT, listener);
 }
 
 type WindowWithCollectionsTab = Window & {

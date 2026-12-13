@@ -7,11 +7,12 @@ import { DEFAULT_DANMAKU_SETTINGS, type DanmakuSettings } from "./danmaku";
 import type { Anime4kPreset, PlayerMode, VideoZoomMode } from "./player";
 
 export type AppLanguage = "auto" | "zh-CN" | "zh-TW" | "en-US";
-export type AppThemeMode = "dark" | "system";
+export type AppThemeMode = "dark" | "light" | "system";
 export type LaunchPageMode = "home" | "last";
 export type DetailTitleStyle = "logoOnly" | "logoAndText" | "textOnly";
 export type EpisodeBackdropStyle = "seriesFirst" | "episodeFirst";
 export type ChapterDisplayMode = "always" | "hover" | "hidden";
+export type HomeHeroSource = "mixed" | "latest" | "topRated" | "random" | "favorites" | "off";
 export type NetworkProxyMode = "system" | "direct" | "manual";
 export type HwdecMode = "auto-safe" | "auto" | "d3d11va" | "nvdec" | "no";
 export type VideoOutputDriver = "gpu-next" | "gpu" | "direct3d";
@@ -31,6 +32,7 @@ export interface GeneralSettings {
 }
 
 export interface LibrarySettings {
+  homeHeroSource: HomeHeroSource;
   hideLibrarySection: boolean;
   hideContinueWatching: boolean;
   detailTitleStyle: DetailTitleStyle;
@@ -61,6 +63,8 @@ export interface PlayerSettings {
   seekBackwardSeconds: number;
   longPressSpeed: number;
   watchedThresholdPercent: number;
+  /** Maximum software volume ceiling in percent (100..200, default 150, maps to mpv `--volume-max`) */
+  volumeMax: number;
   preferredAudioLang: string;
   preferredSubLang: string;
   secondarySubEnabled: boolean;
@@ -186,6 +190,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
     minimizeToTray: false,
   },
   library: {
+    homeHeroSource: "mixed",
     hideLibrarySection: false,
     hideContinueWatching: false,
     detailTitleStyle: "logoOnly",
@@ -211,6 +216,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
     seekBackwardSeconds: 10,
     longPressSpeed: 2.5,
     watchedThresholdPercent: 80,
+    volumeMax: 150,
     preferredAudioLang: "default",
     preferredSubLang: "default",
     secondarySubEnabled: false,

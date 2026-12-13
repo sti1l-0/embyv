@@ -239,7 +239,11 @@ pub fn install_osd_frameless_subclass_on_ui_thread(osd_hwnd: isize) {
         let cur_style = (GetWindowLongPtrW(osd_hwnd as _, GWL_STYLE) as usize) as u32;
         let strip_style = WS_CAPTION | WS_THICKFRAME | WS_DLGFRAME | WS_BORDER | WS_SYSMENU;
         let next_style = (cur_style & !strip_style) | WS_POPUP | WS_CLIPCHILDREN | WS_CLIPSIBLINGS;
-        SetWindowLongPtrW(osd_hwnd as _, GWL_STYLE, (next_style as i32) as isize);
+        let mut style_changed = false;
+        if next_style != cur_style {
+            SetWindowLongPtrW(osd_hwnd as _, GWL_STYLE, (next_style as i32) as isize);
+            style_changed = true;
+        }
 
         let cur_ex = (GetWindowLongPtrW(osd_hwnd as _, GWL_EXSTYLE) as usize) as u32;
         let strip_ex = WS_EX_DLGMODALFRAME
@@ -248,22 +252,27 @@ pub fn install_osd_frameless_subclass_on_ui_thread(osd_hwnd: isize) {
             | WS_EX_STATICEDGE
             | WS_EX_TOOLWINDOW;
         let next_ex = (cur_ex & !strip_ex) | WS_EX_APPWINDOW;
-        SetWindowLongPtrW(osd_hwnd as _, GWL_EXSTYLE, (next_ex as i32) as isize);
+        if next_ex != cur_ex {
+            SetWindowLongPtrW(osd_hwnd as _, GWL_EXSTYLE, (next_ex as i32) as isize);
+            style_changed = true;
+        }
 
-        let _ = SetWindowPos(
-            osd_hwnd as _,
-            std::ptr::null_mut(),
-            0,
-            0,
-            0,
-            0,
-            SWP_NOMOVE
-                | SWP_NOSIZE
-                | SWP_NOZORDER
-                | SWP_NOOWNERZORDER
-                | SWP_NOACTIVATE
-                | SWP_FRAMECHANGED,
-        );
+        if style_changed {
+            let _ = SetWindowPos(
+                osd_hwnd as _,
+                std::ptr::null_mut(),
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE
+                    | SWP_NOSIZE
+                    | SWP_NOZORDER
+                    | SWP_NOOWNERZORDER
+                    | SWP_NOACTIVATE
+                    | SWP_FRAMECHANGED,
+            );
+        }
     }
 
     clear_osd_redirection_surface(osd_hwnd);
@@ -285,8 +294,9 @@ pub fn strip_mpv_window_chrome(mpv_hwnd: isize) {
         GetWindowLongPtrW, SetWindowLongPtrW, SetWindowPos, SetWindowTextW, GWL_EXSTYLE, GWL_STYLE,
         SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER,
         WS_BORDER, WS_CAPTION, WS_CLIPCHILDREN, WS_CLIPSIBLINGS, WS_DLGFRAME, WS_EX_APPWINDOW,
-        WS_EX_CLIENTEDGE, WS_EX_DLGMODALFRAME, WS_EX_STATICEDGE, WS_EX_TOOLWINDOW,
-        WS_EX_WINDOWEDGE, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_POPUP, WS_SYSMENU, WS_THICKFRAME,
+        WS_EX_CLIENTEDGE, WS_EX_DLGMODALFRAME, WS_EX_NOACTIVATE, WS_EX_STATICEDGE,
+        WS_EX_TOOLWINDOW, WS_EX_WINDOWEDGE, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_POPUP, WS_SYSMENU,
+        WS_THICKFRAME,
     };
 
     unsafe {
@@ -309,7 +319,7 @@ pub fn strip_mpv_window_chrome(mpv_hwnd: isize) {
             | WS_EX_CLIENTEDGE
             | WS_EX_STATICEDGE
             | WS_EX_APPWINDOW;
-        let new_exstyle = (cur_exstyle & !strip_exstyle) | WS_EX_TOOLWINDOW;
+        let new_exstyle = (cur_exstyle & !strip_exstyle) | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
         SetWindowLongPtrW(mpv_hwnd as _, GWL_EXSTYLE, (new_exstyle as i32) as isize);
 
         let empty_title: [u16; 1] = [0];
@@ -529,9 +539,10 @@ pub fn should_transfer_focus_to_osd(
 }
 
 /// Politely activates `player-osd` using Tauri's native `WebviewWindow::set_focus()` AND
-/// Microsoft's official `ICoreWebView2Controller::MoveFocus(PROGRAMMATIC)` (`with_webview`)
-/// — never calling raw Win32 `SetFocus(GW_CHILD)` which would steal focus away from
-/// WebView2's cross-process `Chrome_RenderWidgetHostHWND`!
+/// Microsoft's official `ICoreWebView2Controller::MoveFocus(PROGRAMMATIC)` (`with_webview`).
+/// IMPORTANT: Must be called from a non-UI thread (e.g. Tokio task), never synchronously
+/// inside `run_on_main_thread` or `on_window_event`, and never calling raw `SetActiveWindow`
+/// or detaching `AttachThreadInput` which would steal/break WebView2 keyboard routing.
 pub fn focus_osd_window_if_app_active(
     app: &AppHandle,
     osd_hwnd: isize,
@@ -612,6 +623,7 @@ pub fn open_or_reuse_osd_window(
     .transparent(true)
     .shadow(false)
     .skip_taskbar(false)
+    .focused(true)
     .visible(true)
     .build()
     .map_err(|e| AppError::Internal(format!("无法创建内置 OSD 播放窗口: {e}")))?;
@@ -648,7 +660,6 @@ pub fn open_or_reuse_osd_window(
             }
             let mpv_hwnd = active_mpv_hwnd.load(Ordering::SeqCst);
             if mpv_hwnd != 0 && osd_hwnd != 0 {
-                strip_mpv_window_chrome(mpv_hwnd);
                 sync_mpv_bounds_to_osd(osd_hwnd, mpv_hwnd);
             }
         }
@@ -657,23 +668,24 @@ pub fn open_or_reuse_osd_window(
                 install_osd_frameless_subclass_on_ui_thread(osd_hwnd);
             }
             if *focused {
+                let app_for_focus = app_for_events.clone();
                 let mpv_hwnd = active_mpv_hwnd.load(Ordering::SeqCst);
                 if mpv_hwnd != 0 && osd_hwnd != 0 {
-                    strip_mpv_window_chrome(mpv_hwnd);
                     sync_mpv_bounds_to_osd(osd_hwnd, mpv_hwnd);
-                    let active_mpv = active_mpv_hwnd.clone();
-                    tauri::async_runtime::spawn(async move {
-                        for delay_ms in [40_u64, 120_u64] {
-                            tokio::time::sleep(Duration::from_millis(delay_ms)).await;
-                            clear_osd_redirection_surface(osd_hwnd);
-                            let h = active_mpv.load(Ordering::SeqCst);
-                            if h != 0 {
-                                strip_mpv_window_chrome(h);
-                                sync_mpv_bounds_to_osd(osd_hwnd, h);
-                            }
-                        }
-                    });
                 }
+                let active_mpv = active_mpv_hwnd.clone();
+                tauri::async_runtime::spawn(async move {
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                    ensure_osd_webview_controller_focus(&app_for_focus);
+                    for delay_ms in [40_u64, 120_u64] {
+                        tokio::time::sleep(Duration::from_millis(delay_ms)).await;
+                        clear_osd_redirection_surface(osd_hwnd);
+                        let h = active_mpv.load(Ordering::SeqCst);
+                        if h != 0 {
+                            sync_mpv_bounds_to_osd(osd_hwnd, h);
+                        }
+                    }
+                });
             }
         }
         WindowEvent::Destroyed => {

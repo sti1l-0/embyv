@@ -4,7 +4,6 @@ import {
   ArrowLeft,
   ChevronDown,
   Copy,
-  Download,
   Globe,
   Heart,
   Home,
@@ -23,7 +22,6 @@ import { ServerPanelPopover } from "./ServerPanelPopover";
 import {
   emitBrowseRefresh,
   setCollectionsTab,
-  setHomeAggregateMode,
   useCollectionsTabBridge,
 } from "./browseBridge";
 
@@ -57,8 +55,6 @@ export const AppTitleBar: React.FC<AppTitleBarProps> = ({ onRefresh }) => {
   } = useAppStore();
 
   const [serverPopoverOpen, setServerPopoverOpen] = useState(false);
-  const [downloadsOpen, setDownloadsOpen] = useState(false);
-  const [downloadTab, setDownloadTab] = useState<"active" | "done">("active");
   const [spinning, setSpinning] = useState(false);
   const [collectionsTab, updateCollectionsTab] = useCollectionsTabBridge();
 
@@ -193,7 +189,6 @@ export const AppTitleBar: React.FC<AppTitleBarProps> = ({ onRefresh }) => {
               <button
                 type="button"
                 onClick={() => {
-                  setHomeAggregateMode(false);
                   replaceRoute({ kind: "home", topTab: "home" });
                 }}
                 className={cn(
@@ -210,7 +205,6 @@ export const AppTitleBar: React.FC<AppTitleBarProps> = ({ onRefresh }) => {
               <button
                 type="button"
                 onClick={() => {
-                  setHomeAggregateMode(false);
                   replaceRoute({ kind: "home", topTab: "favorites" });
                 }}
                 className={cn(
@@ -310,7 +304,7 @@ export const AppTitleBar: React.FC<AppTitleBarProps> = ({ onRefresh }) => {
             </button>
           )}
 
-          {/* Home-only Tools (`01_home.png`: Refresh, Downloads, Settings) */}
+          {/* Home-only Tools (`01_home.png`: Refresh, Settings) */}
           {isHomeRoute && (
             <>
               <button
@@ -320,15 +314,6 @@ export const AppTitleBar: React.FC<AppTitleBarProps> = ({ onRefresh }) => {
                 className="glass-pill flex h-9 w-9 items-center justify-center rounded-full text-white/85 hover:bg-white/[0.14] hover:text-white transition"
               >
                 <RefreshCw className={cn("h-4 w-4", spinning && "animate-spin")} />
-              </button>
-
-              <button
-                type="button"
-                title="下载列表"
-                onClick={() => setDownloadsOpen(true)}
-                className="glass-pill flex h-9 w-9 items-center justify-center rounded-full text-white/85 hover:bg-white/[0.14] hover:text-white transition"
-              >
-                <Download className="h-4 w-4" />
               </button>
 
               <button
@@ -374,64 +359,6 @@ export const AppTitleBar: React.FC<AppTitleBarProps> = ({ onRefresh }) => {
 
       {/* Keep Settings 2-pane flex layout cleanly below the 64px fixed AppBar */}
       {isSettingsRoute && <div className="h-16 w-full shrink-0" aria-hidden="true" />}
-
-      {/* Lightweight Downloads Modal (`35_downloads_dialog.png`) */}
-      {downloadsOpen && (
-        <div
-          onMouseDown={(e) => {
-            if (e.target === e.currentTarget) setDownloadsOpen(false);
-          }}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 backdrop-blur-[2px] px-6"
-        >
-          <div className="flex h-[520px] w-[820px] max-w-full flex-col rounded-[20px] border border-white/[0.12] bg-[#141920] p-6 shadow-[0_24px_64px_rgba(0,0,0,0.65)]">
-            <div className="relative flex items-center justify-between">
-              <h2 className="text-[18px] font-bold text-[#F5F7FA]">下载列表</h2>
-
-              <div className="inline-flex h-[36px] items-center rounded-full border border-white/[0.12] bg-[#0B1118]/70 p-[3px]">
-                <button
-                  type="button"
-                  onClick={() => setDownloadTab("active")}
-                  className={cn(
-                    "h-[28px] rounded-full px-5 text-xs font-medium transition",
-                    downloadTab === "active"
-                      ? "bg-[#434A54] text-white"
-                      : "text-white/65 hover:text-white",
-                  )}
-                >
-                  下载中
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setDownloadTab("done")}
-                  className={cn(
-                    "h-[28px] rounded-full px-5 text-xs font-medium transition",
-                    downloadTab === "done"
-                      ? "bg-[#434A54] text-white"
-                      : "text-white/65 hover:text-white",
-                  )}
-                >
-                  已完成
-                </button>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => setDownloadsOpen(false)}
-                className="flex h-8 w-8 items-center justify-center rounded-full border border-white/[0.12] bg-[#22272E] text-white/75 hover:text-white transition"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <div className="flex flex-1 flex-col items-center justify-center text-center">
-              <div className="text-[18px] font-bold text-[#F5F7FA]">暂无下载任务</div>
-              <p className="mt-1.5 text-xs text-white/50">
-                当前采用 Emby 直连流式播放，无需离线缓存即可通过 mpv 硬解播放
-              </p>
-            </div>
-          </div>
-        </div>
-      )}
     </>
   );
 };

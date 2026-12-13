@@ -12,7 +12,7 @@ import {
   Square,
   X,
 } from "lucide-react";
-import { configApi } from "@/services";
+import { configApi, mpvApi } from "@/services";
 import type {
   MpvDownloadProgressPayload,
   MpvSessionInfo,
@@ -38,6 +38,12 @@ export const ActivePlaybackBanner: React.FC<ActivePlaybackBannerProps> = ({
   if (!session) return null;
 
   const handleFocusPlayer = async () => {
+    try {
+      await mpvApi.focusOsd();
+      return;
+    } catch {
+      // Fallback to direct Tauri window API if command is unavailable
+    }
     try {
       const osdWin = await WebviewWindow.getByLabel("player-osd");
       if (osdWin) {

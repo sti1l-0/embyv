@@ -204,6 +204,15 @@ export const PlayerOsdView: React.FC<PlayerOsdViewProps> = ({
   const [muted, setMuted] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
   const [volume, setVolume] = useState(100);
+  const volumeMax = Math.max(
+    100,
+    Math.min(200, Math.round(settings.player.volumeMax ?? 150)),
+  );
+  const volumeMaxRef = useRef(volumeMax);
+  useEffect(() => {
+    volumeMaxRef.current = volumeMax;
+    setVolume((prev) => (prev > volumeMax ? volumeMax : prev));
+  }, [volumeMax]);
   const [speed, setSpeed] = useState(1.0);
   const [zoomMode, setZoomMode] = useState<VideoZoomMode>(
     settings.player.defaultZoomMode,
@@ -267,14 +276,6 @@ export const PlayerOsdView: React.FC<PlayerOsdViewProps> = ({
   const preBoostSpeedRef = useRef<number>(1.0);
   const lastMatchedItemIdRef = useRef<string>("");
   const osdRootRef = useRef<HTMLDivElement | null>(null);
-  const focusSettleTimersRef = useRef<number[]>([]);
-
-  const clearFocusSettleTimers = useCallback(() => {
-    for (const id of focusSettleTimersRef.current) {
-      window.clearTimeout(id);
-    }
-    focusSettleTimersRef.current = [];
-  }, []);
 
   /**
    * Focuses WebView2 + the `tabIndex={-1}` player root container while blurring any
@@ -308,25 +309,15 @@ export const PlayerOsdView: React.FC<PlayerOsdViewProps> = ({
       focusDomRoot();
 
       if (options?.requestWindowFocus && isDedicatedOverlayWindow()) {
-        clearFocusSettleTimers();
-        const invokeWinFocus = () => {
-          if (document.visibilityState === "hidden") return;
-          void getCurrentWindow()
-            .setFocus()
-            .then(() => getCurrentWebview().setFocus())
-            .catch(() => {
-              void getCurrentWebview().setFocus().catch(() => undefined);
-            });
-          focusDomRoot();
-        };
-        invokeWinFocus();
-        for (const delayMs of [60, 180, 420]) {
-          const tid = window.setTimeout(invokeWinFocus, delayMs);
-          focusSettleTimersRef.current.push(tid);
-        }
+        if (document.visibilityState === "hidden") return;
+        void mpvApi
+          .focusOsd()
+          .catch(() => getCurrentWindow().setFocus().catch(() => undefined))
+          .then(() => getCurrentWebview().setFocus().catch(() => undefined))
+          .finally(focusDomRoot);
       }
     },
-    [clearFocusSettleTimers],
+    [],
   );
 
   useEffect(() => {
@@ -360,15 +351,13 @@ export const PlayerOsdView: React.FC<PlayerOsdViewProps> = ({
       document.documentElement.classList.add("player-osd-transparent");
       return () => {
         window.removeEventListener("focus", onWinFocus);
-        clearFocusSettleTimers();
         document.documentElement.classList.remove("player-osd-transparent");
       };
     }
     return () => {
       window.removeEventListener("focus", onWinFocus);
-      clearFocusSettleTimers();
     };
-  }, [clearFocusSettleTimers, focusPlayerSurface]);
+  }, [focusPlayerSurface]);
 
   const showTransientHud = useCallback((text: string, durationMs = 1500) => {
     setHudToast(text);
@@ -532,7 +521,9 @@ export const PlayerOsdView: React.FC<PlayerOsdViewProps> = ({
     setPaused(snap.paused);
     setMuted(snap.muted);
     setFullscreen(snap.fullscreen);
-    setVolume(Math.max(0, Math.min(100, Math.round(snap.volume))));
+    setVolume(
+      Math.max(0, Math.min(volumeMaxRef.current, Math.round(snap.volume))),
+    );
     if (!boostHoldActiveRef.current) {
       setSpeed(snap.speed || 1.0);
     }
@@ -822,13 +813,13 @@ export const PlayerOsdView: React.FC<PlayerOsdViewProps> = ({
 
   const handleVolumeChange = useCallback(
     (nextVol: number, nextMuted?: boolean) => {
-      const clamped = Math.max(0, Math.min(100, Math.round(nextVol)));
+      const clamped = Math.max(0, Math.min(volumeMax, Math.round(nextVol)));
       const effectiveMuted = nextMuted ?? (clamped === 0 ? true : false);
       setVolume(clamped);
       setMuted(effectiveMuted);
       void mpvApi.setVolume(clamped, effectiveMuted).catch(() => undefined);
     },
-    [],
+    [volumeMax],
   );
 
   const handleToggleMute = useCallback(() => {
@@ -837,7 +828,13 @@ export const PlayerOsdView: React.FC<PlayerOsdViewProps> = ({
     setMuted(nextMuted);
     setVolume(targetVol);
     void mpvApi.setVolume(targetVol, nextMuted).catch(() => undefined);
-    showTransientHud(nextMuted ? "已静音" : `音量 ${targetVol}%`);
+    showTransientHud(
+      nextMuted
+        ? "已静音"
+        : targetVol > 100
+          ? `音量 ${targetVol}% (增益)`
+          : `音量 ${targetVol}%`,
+    );
   }, [muted, showTransientHud, volume]);
 
   const handlePatchDanmakuSettings = useCallback(
@@ -1197,9 +1194,9 @@ export const PlayerOsdView: React.FC<PlayerOsdViewProps> = ({
 
       if (matchesShortcutEvent(e, sc.volumeUp)) {
         consumeKey();
-        const next = Math.min(100, volume + 5);
+        const next = Math.min(volumeMax, volume + 5);
         handleVolumeChange(next, false);
-        showTransientHud(`音量 ${next}%`);
+        showTransientHud(next > 100 ? `音量 ${next}% (增益)` : `音量 ${next}%`);
         resetIdleTimer();
         return;
       }
@@ -1208,7 +1205,7 @@ export const PlayerOsdView: React.FC<PlayerOsdViewProps> = ({
         consumeKey();
         const next = Math.max(0, volume - 5);
         handleVolumeChange(next, next === 0);
-        showTransientHud(`音量 ${next}%`);
+        showTransientHud(next > 100 ? `音量 ${next}% (增益)` : `音量 ${next}%`);
         resetIdleTimer();
         return;
       }
@@ -1335,6 +1332,7 @@ export const PlayerOsdView: React.FC<PlayerOsdViewProps> = ({
     showTransientHud,
     speed,
     volume,
+    volumeMax,
   ]);
 
   // Video canvas pointer gestures: single-click = toggle pause; double-click = fullscreen; wheel = volume ±5
@@ -1364,9 +1362,11 @@ export const PlayerOsdView: React.FC<PlayerOsdViewProps> = ({
   const handleCanvasWheel = (e: React.WheelEvent<HTMLDivElement>) => {
     if (isSubtitleModalOpen || isDanmakuModalOpen || openPopup !== null) return;
     const step = e.deltaY < 0 ? 5 : -5;
-    const nextVol = Math.max(0, Math.min(100, volume + step));
+    const nextVol = Math.max(0, Math.min(volumeMax, volume + step));
     handleVolumeChange(nextVol, nextVol === 0);
-    showTransientHud(`音量 ${nextVol}%`);
+    showTransientHud(
+      nextVol > 100 ? `音量 ${nextVol}% (增益)` : `音量 ${nextVol}%`,
+    );
     resetIdleTimer();
   };
 
@@ -1395,6 +1395,10 @@ export const PlayerOsdView: React.FC<PlayerOsdViewProps> = ({
   );
 
   const volumePercent = muted ? 0 : volume;
+  const volumeFillRatio =
+    volumeMax > 0 ? Math.min(100, (volumePercent / volumeMax) * 100) : 0;
+  const volumeBaseMarkRatio = volumeMax > 100 ? (100 / volumeMax) * 100 : 100;
+  const isVolumeBoosted = !muted && volume > 100;
   const playlistCount = playerState?.playlistCount ?? 0;
   const playlistPos = playerState?.playlistPos ?? 0;
   const hasMultiPlaylist = playlistCount > 1;
@@ -1458,13 +1462,16 @@ export const PlayerOsdView: React.FC<PlayerOsdViewProps> = ({
         </button>
       </div>
 
-      {/* Top-Right real-time bitrate / speed readout (`55_player_fullscreen.png`: `4.8 MB/s`) */}
+      {/* Top-Right real-time bitrate / speed readout (`55_player_fullscreen.png`: `4.8 MB/s`) — follows HUD visibility */}
       {throughputText && (
         <div
           style={{
             textShadow: "0 1px 3px rgba(0,0,0,0.92), 0 0 2px #000000",
           }}
-          className="pointer-events-none fixed top-[12px] right-[16px] z-25 text-[11.5px] font-semibold text-white/85 tabular-nums"
+          className={cn(
+            "pointer-events-none fixed top-[12px] right-[16px] z-25 text-[11.5px] font-semibold text-white/85 tabular-nums transition-opacity duration-200",
+            isOsdVisible ? "opacity-100" : "opacity-0",
+          )}
         >
           {throughputText}
         </div>
@@ -1687,31 +1694,61 @@ export const PlayerOsdView: React.FC<PlayerOsdViewProps> = ({
               )}
             </button>
 
-            {/* Inline 96px Volume Slider (`55_player_fullscreen.png`) */}
-            <div className="group relative flex h-[24px] w-[96px] items-center">
-              <div className="h-[4px] w-full rounded-full bg-white/30">
+            {/* Inline Volume Slider with optional >100% software boost zone */}
+            <div className="flex items-center gap-2">
+              <div className="group relative flex h-[24px] w-[104px] items-center">
+                <div className="relative h-[4px] w-full overflow-hidden rounded-full bg-white/30">
+                  <div
+                    style={{
+                      width: `${Math.min(volumeFillRatio, volumeBaseMarkRatio)}%`,
+                    }}
+                    className="h-full bg-white"
+                  />
+                  {isVolumeBoosted && (
+                    <div
+                      style={{
+                        left: `${volumeBaseMarkRatio}%`,
+                        width: `${Math.max(0, volumeFillRatio - volumeBaseMarkRatio)}%`,
+                      }}
+                      className="absolute top-0 h-full bg-[#F5B82E]"
+                    />
+                  )}
+                </div>
+                {volumeMax > 100 && (
+                  <div
+                    style={{ left: `${volumeBaseMarkRatio}%` }}
+                    className="pointer-events-none absolute top-1/2 h-[8px] w-[1.5px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-white/55"
+                  />
+                )}
                 <div
-                  style={{ width: `${volumePercent}%` }}
-                  className="h-full rounded-full bg-white"
+                  style={{ left: `${volumeFillRatio}%` }}
+                  className={cn(
+                    "pointer-events-none absolute top-1/2 h-[13px] w-[13px] -translate-x-1/2 -translate-y-1/2 rounded-full shadow-[0_1px_4px_rgba(0,0,0,0.5)] transition-colors",
+                    isVolumeBoosted ? "bg-[#F5B82E]" : "bg-white",
+                  )}
+                />
+                <input
+                  type="range"
+                  aria-label="音量"
+                  min={0}
+                  max={volumeMax}
+                  step={1}
+                  value={volumePercent}
+                  onChange={(e) => {
+                    const next = Number(e.target.value);
+                    handleVolumeChange(next, next === 0);
+                  }}
+                  className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
                 />
               </div>
-              <div
-                style={{ left: `${volumePercent}%` }}
-                className="pointer-events-none absolute top-1/2 h-[13px] w-[13px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-white shadow-[0_1px_4px_rgba(0,0,0,0.5)]"
-              />
-              <input
-                type="range"
-                aria-label="音量"
-                min={0}
-                max={100}
-                step={1}
-                value={volumePercent}
-                onChange={(e) => {
-                  const next = Number(e.target.value);
-                  handleVolumeChange(next, next === 0);
-                }}
-                className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
-              />
+              <span
+                className={cn(
+                  "min-w-[38px] text-[12px] font-medium tabular-nums select-none transition-colors",
+                  isVolumeBoosted ? "text-[#F5B82E]" : "text-white/75",
+                )}
+              >
+                {volumePercent}%
+              </span>
             </div>
           </div>
 

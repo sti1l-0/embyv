@@ -26,21 +26,21 @@ export const ZOOM_MODE_OPTIONS: { value: VideoZoomMode; label: string }[] = [
 ];
 
 export const ANIME4K_HQ_OPTIONS: { value: Anime4kPreset; label: string }[] = [
-  { value: "hq_a", label: "Mode A (HQ)" },
-  { value: "hq_b", label: "Mode B (HQ)" },
-  { value: "hq_c", label: "Mode C (HQ)" },
-  { value: "hq_aa", label: "Mode A+A (HQ)" },
-  { value: "hq_bb", label: "Mode B+B (HQ)" },
-  { value: "hq_ca", label: "Mode C+A (HQ)" },
+  { value: "hq_a", label: "高清还原 Mode A (HQ)" },
+  { value: "hq_b", label: "柔和还原 Mode B (HQ)" },
+  { value: "hq_c", label: "降噪超分 Mode C (HQ)" },
+  { value: "hq_aa", label: "强力还原 Mode A+A (HQ)" },
+  { value: "hq_bb", label: "强力柔和 Mode B+B (HQ)" },
+  { value: "hq_ca", label: "降噪+还原 Mode C+A (HQ)" },
 ];
 
 export const ANIME4K_FAST_OPTIONS: { value: Anime4kPreset; label: string }[] = [
-  { value: "fast_a", label: "Mode A (Fast)" },
-  { value: "fast_b", label: "Mode B (Fast)" },
-  { value: "fast_c", label: "Mode C (Fast)" },
-  { value: "fast_aa", label: "Mode A+A (Fast)" },
-  { value: "fast_bb", label: "Mode B+B (Fast)" },
-  { value: "fast_ca", label: "Mode C+A (Fast)" },
+  { value: "fast_a", label: "快速还原 Mode A (Fast)" },
+  { value: "fast_b", label: "快速柔和 Mode B (Fast)" },
+  { value: "fast_c", label: "快速降噪 Mode C (Fast)" },
+  { value: "fast_aa", label: "快速增强 Mode A+A (Fast)" },
+  { value: "fast_bb", label: "快速柔化 Mode B+B (Fast)" },
+  { value: "fast_ca", label: "快速降噪+还原 Mode C+A (Fast)" },
 ];
 
 export function formatAnime4kShortBadge(preset: Anime4kPreset): string {
@@ -422,7 +422,7 @@ export const PlayerSettingsPopup: React.FC<SettingsPopupProps> = ({
             <div
               className={cn(
                 MENU_SURFACE_CLASS,
-                "absolute right-[calc(100%+8px)] bottom-[-68px] w-[172px] max-h-[490px] overflow-y-auto space-y-0.5",
+                "absolute right-[calc(100%+8px)] bottom-[-68px] w-[272px] max-h-[490px] overflow-y-auto space-y-0.5",
               )}
             >
               {/* 关闭 */}
@@ -430,14 +430,16 @@ export const PlayerSettingsPopup: React.FC<SettingsPopupProps> = ({
                 type="button"
                 onClick={() => onChangeShaderPreset("off")}
                 className={cn(
-                  "flex h-[32px] w-full items-center justify-between rounded-[9px] px-2.5 text-[12.5px] transition",
+                  "flex h-[32px] w-full items-center justify-between gap-2 rounded-[9px] px-2.5 text-[12.5px] transition",
                   shaderPreset === "off"
                     ? "bg-white/[0.14] font-medium text-white"
                     : "text-white/85 hover:bg-white/[0.07] hover:text-white",
                 )}
               >
-                <span>关闭</span>
-                {shaderPreset === "off" && <Check className="h-3.5 w-3.5 text-white" />}
+                <span className="whitespace-nowrap">关闭</span>
+                {shaderPreset === "off" && (
+                  <Check className="h-3.5 w-3.5 shrink-0 text-white" />
+                )}
               </button>
 
               {/* 6 HQ Presets */}
@@ -449,14 +451,16 @@ export const PlayerSettingsPopup: React.FC<SettingsPopupProps> = ({
                     type="button"
                     onClick={() => onChangeShaderPreset(opt.value)}
                     className={cn(
-                      "flex h-[32px] w-full items-center justify-between rounded-[9px] px-2.5 text-[12.5px] transition",
+                      "flex h-[32px] w-full items-center justify-between gap-2 rounded-[9px] px-2.5 text-[12.5px] transition",
                       selected
                         ? "bg-white/[0.14] font-medium text-white"
                         : "text-white/85 hover:bg-white/[0.07] hover:text-white",
                     )}
                   >
-                    <span>{opt.label}</span>
-                    {selected && <Check className="h-3.5 w-3.5 text-white" />}
+                    <span className="whitespace-nowrap">{opt.label}</span>
+                    {selected && (
+                      <Check className="h-3.5 w-3.5 shrink-0 text-white" />
+                    )}
                   </button>
                 );
               })}
@@ -472,14 +476,16 @@ export const PlayerSettingsPopup: React.FC<SettingsPopupProps> = ({
                     type="button"
                     onClick={() => onChangeShaderPreset(opt.value)}
                     className={cn(
-                      "flex h-[32px] w-full items-center justify-between rounded-[9px] px-2.5 text-[12.5px] transition",
+                      "flex h-[32px] w-full items-center justify-between gap-2 rounded-[9px] px-2.5 text-[12.5px] transition",
                       selected
                         ? "bg-white/[0.14] font-medium text-white"
                         : "text-white/85 hover:bg-white/[0.07] hover:text-white",
                     )}
                   >
-                    <span>{opt.label}</span>
-                    {selected && <Check className="h-3.5 w-3.5 text-white" />}
+                    <span className="whitespace-nowrap">{opt.label}</span>
+                    {selected && (
+                      <Check className="h-3.5 w-3.5 shrink-0 text-white" />
+                    )}
                   </button>
                 );
               })}

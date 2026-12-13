@@ -6,7 +6,6 @@ import {
   Blend,
   Box,
   CheckCircle2,
-  ChevronRight,
   Cpu,
   Database,
   Download,
@@ -37,6 +36,7 @@ import {
   Sparkles,
   Subtitles,
   Type,
+  Volume2,
   Wrench,
 } from "lucide-react";
 import { open as openFileDialog } from "@tauri-apps/plugin-dialog";
@@ -54,6 +54,7 @@ import {
   type ChapterDisplayMode,
   type DetailTitleStyle,
   type EpisodeBackdropStyle,
+  type HomeHeroSource,
   type HwdecMode,
   type LaunchPageMode,
   type MpvDetectionResult,
@@ -213,7 +214,7 @@ function normalizeSection(sec: SettingsSectionKey): SettingsSectionKey {
 export const SettingsPage: React.FC<SettingsPageProps> = ({
   initialSection = "general",
 }) => {
-  const { settings, updateSettings, activeServer } = useAppStore();
+  const { settings, updateSettings } = useAppStore();
 
   const [section, setSection] = useState<SettingsSectionKey>(() =>
     normalizeSection(initialSection),
@@ -727,27 +728,6 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
             <>
               <SettingsCard>
                 <SettingsRow
-                  icon={
-                    <img
-                      src="/embyv-icon.png"
-                      alt="Embyv"
-                      className="h-[22px] w-[22px] rounded-[6px] object-cover shadow-[0_0_12px_rgba(45,212,191,0.28)]"
-                    />
-                  }
-                  title="Embyv 桌面端影视播放器"
-                  description={
-                    activeServer
-                      ? `当前连接服务器：${activeServer.displayName} (${activeServer.username} · ${activeServer.serverUrl})`
-                      : "尚未连接 Emby 服务器，可在左上角服务器面板添加"
-                  }
-                  onClick={() => setSection("external_player")}
-                >
-                  <ChevronRight className="h-4 w-4 text-white/55" />
-                </SettingsRow>
-              </SettingsCard>
-
-              <SettingsCard>
-                <SettingsRow
                   icon={<Globe className="h-[18px] w-[18px]" />}
                   title="语言"
                   description="设置客户端界面显示语言"
@@ -767,13 +747,14 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                 <SettingsRow
                   icon={<Moon className="h-[18px] w-[18px]" />}
                   title="主题模式"
-                  description="修改当前深色沉浸主题模式"
+                  description="切换深色、明亮或跟随系统外观主题"
                 >
                   <CapsuleSelect<AppThemeMode>
                     value={settings.general.themeMode}
                     onChange={(themeMode) => patchGeneral({ themeMode })}
                     options={[
-                      { value: "dark", label: "黑暗" },
+                      { value: "dark", label: "深色" },
+                      { value: "light", label: "明亮" },
                       { value: "system", label: "跟随系统" },
                     ]}
                   />
@@ -834,6 +815,26 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
           {section === "library" && (
             <>
               <SettingsCard>
+                <SettingsRow
+                  title="首页海报墙数据源"
+                  description="控制首页顶部沉浸式轮播海报墙的内容来源，或关闭海报墙"
+                >
+                  <CapsuleSelect<HomeHeroSource>
+                    value={settings.library.homeHeroSource ?? "mixed"}
+                    onChange={(homeHeroSource) =>
+                      patchLibrary({ homeHeroSource })
+                    }
+                    options={[
+                      { value: "mixed", label: "智能混排" },
+                      { value: "latest", label: "最近入库" },
+                      { value: "topRated", label: "高分精选" },
+                      { value: "random", label: "随机推荐" },
+                      { value: "favorites", label: "我的收藏" },
+                      { value: "off", label: "关闭" },
+                    ]}
+                  />
+                </SettingsRow>
+
                 <SettingsRow
                   title="隐藏媒体库"
                   description="开启后首页将不再显示顶部媒体库入口行"
@@ -1296,6 +1297,21 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                       patchPlayer({ hideMainOnPlay })
                     }
                     ariaLabel="播放时隐藏主界面"
+                  />
+                </SettingsRow>
+
+                <SettingsRow
+                  icon={<Volume2 className="h-[18px] w-[18px]" />}
+                  title="最大音量上限（软件增益）"
+                  description="允许播放器音量突破 100% 上限（mpv volume-max），用于放大偏小片源音量；设为 100% 即关闭额外放大"
+                >
+                  <SettingsSlider
+                    value={settings.player.volumeMax ?? 150}
+                    min={100}
+                    max={200}
+                    step={10}
+                    formatValue={(v) => `${v}%`}
+                    onChange={(volumeMax) => patchPlayer({ volumeMax })}
                   />
                 </SettingsRow>
 

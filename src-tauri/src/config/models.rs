@@ -26,6 +26,7 @@ pub enum AppLanguage {
 #[serde(rename_all = "lowercase")]
 pub enum AppThemeMode {
     Dark,
+    Light,
     System,
 }
 
@@ -57,6 +58,21 @@ pub enum ChapterDisplayMode {
     Always,
     Hover,
     Hidden,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum HomeHeroSource {
+    Mixed,
+    Latest,
+    TopRated,
+    Random,
+    Favorites,
+    Off,
+}
+
+fn default_home_hero_source() -> HomeHeroSource {
+    HomeHeroSource::Mixed
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -133,6 +149,8 @@ pub struct GeneralSettings {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LibrarySettings {
+    #[serde(default = "default_home_hero_source")]
+    pub home_hero_source: HomeHeroSource,
     pub hide_library_section: bool,
     pub hide_continue_watching: bool,
     pub detail_title_style: DetailTitleStyle,
@@ -150,6 +168,10 @@ pub struct NetworkSettings {
     pub proxy_address: String,
 }
 
+fn default_volume_max() -> u32 {
+    150
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PlayerSettings {
@@ -165,6 +187,8 @@ pub struct PlayerSettings {
     pub seek_backward_seconds: u32,
     pub long_press_speed: f64,
     pub watched_threshold_percent: u32,
+    #[serde(default = "default_volume_max")]
+    pub volume_max: u32,
     pub preferred_audio_lang: String,
     pub preferred_sub_lang: String,
     pub secondary_sub_enabled: bool,
@@ -252,6 +276,7 @@ impl Default for AppSettings {
                 minimize_to_tray: false,
             },
             library: LibrarySettings {
+                home_hero_source: HomeHeroSource::Mixed,
                 hide_library_section: false,
                 hide_continue_watching: false,
                 detail_title_style: DetailTitleStyle::LogoOnly,
@@ -277,6 +302,7 @@ impl Default for AppSettings {
                 seek_backward_seconds: 10,
                 long_press_speed: 2.5,
                 watched_threshold_percent: 80,
+                volume_max: 150,
                 preferred_audio_lang: "default".to_string(),
                 preferred_sub_lang: "default".to_string(),
                 secondary_sub_enabled: false,

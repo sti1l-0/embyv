@@ -116,6 +116,7 @@ pub fn build_mpv_cli_args(params: &MpvCliBuildParams<'_>) -> Vec<String> {
         format!("--vo={}", s.player.video_output.as_mpv_str()),
         format!("--demuxer-max-bytes={}MiB", s.player.max_cache_mb.max(32)),
         format!("--cache-secs={}", s.player.max_cache_seconds.max(10)),
+        format!("--volume-max={}", s.player.volume_max.clamp(100, 200)),
         format!(
             "--tls-verify={}",
             if s.network.ignore_ssl { "no" } else { "yes" }
@@ -632,7 +633,6 @@ impl MpvState {
                 win32::bind_osd_to_mpv_hwnd(osd_hwnd, resolved_mpv_hwnd);
                 let _ = app.run_on_main_thread(move || {
                     win32::install_osd_frameless_subclass_on_ui_thread(osd_hwnd);
-                    win32::strip_mpv_window_chrome(resolved_mpv_hwnd);
                     win32::sync_mpv_bounds_to_osd(osd_hwnd, resolved_mpv_hwnd);
                 });
                 win32::focus_osd_window_if_app_active(app, osd_hwnd, resolved_mpv_hwnd, true);
@@ -640,7 +640,7 @@ impl MpvState {
                 let active_mpv_for_focus = self.active_mpv_hwnd.clone();
                 tokio::spawn(async move {
                     // Polite WebView2 controller MoveFocus settle passes for cold WebView2 init
-                    for delay_ms in [120_u64, 350_u64] {
+                    for delay_ms in [80_u64, 220_u64, 500_u64] {
                         tokio::time::sleep(Duration::from_millis(delay_ms)).await;
                         let h = active_mpv_for_focus.load(Ordering::SeqCst);
                         win32::focus_osd_window_if_app_active(&app_for_focus, osd_hwnd, h, true);
@@ -837,9 +837,11 @@ impl MpvState {
         app: &AppHandle,
         volume: f64,
         muted: Option<bool>,
+        max_volume: f64,
     ) -> AppResult<()> {
         let (ipc, progress_tx) = self.require_ipc_and_progress().await?;
-        let clamped_vol = volume.clamp(0.0, 150.0);
+        let upper = max_volume.clamp(100.0, 200.0);
+        let clamped_vol = volume.clamp(0.0, upper);
         ipc.set_property("volume", json!(clamped_vol)).await?;
         if let Some(m) = muted {
             ipc.set_property("mute", json!(m)).await?;
@@ -856,6 +858,32 @@ impl MpvState {
         }
         let _ = progress_tx.send("VolumeChange".to_string());
         Ok(())
+    }
+
+    pub async fn set_volume_max(&self, app: &AppHandle, volume_max: u32) {
+        let upper = (volume_max.clamp(100, 200)) as f64;
+        let Ok((ipc, progress_tx)) = self.require_ipc_and_progress().await else {
+            return;
+        };
+        let _ = ipc.set_property("volume-max", json!(upper)).await;
+        let current_vol = self
+            .current_state
+            .read()
+            .await
+            .as_ref()
+            .map(|s| s.volume)
+            .unwrap_or(100.0);
+        if current_vol > upper {
+            let _ = ipc.set_property("volume", json!(upper)).await;
+            {
+                let mut state_guard = self.current_state.write().await;
+                if let Some(st) = state_guard.as_mut() {
+                    st.volume = upper;
+                    let _ = app.emit(MPV_EVENT_STATE_CHANGED, &*st);
+                }
+            }
+            let _ = progress_tx.send("VolumeChange".to_string());
+        }
     }
 
     pub async fn set_speed(&self, app: &AppHandle, speed: f64) -> AppResult<()> {
@@ -1032,31 +1060,29 @@ impl MpvState {
             let active_mpv_ui = self.active_mpv_hwnd.clone();
             let _ = app.run_on_main_thread(move || {
                 win32::install_osd_frameless_subclass_on_ui_thread(osd_hwnd);
+                win32::clear_osd_redirection_surface(osd_hwnd);
                 let h = active_mpv_ui.load(Ordering::SeqCst);
                 if h != 0 {
-                    win32::strip_mpv_window_chrome(h);
                     win32::sync_mpv_bounds_to_osd(osd_hwnd, h);
                 }
             });
-        }
-        if osd_hwnd != 0 && mpv_hwnd != 0 {
-            win32::clear_osd_redirection_surface(osd_hwnd);
-            win32::strip_mpv_window_chrome(mpv_hwnd);
-            win32::sync_mpv_bounds_to_osd(osd_hwnd, mpv_hwnd);
-            win32::ensure_osd_webview_controller_focus(app);
+            if mpv_hwnd != 0 {
+                win32::clear_osd_redirection_surface(osd_hwnd);
+                win32::sync_mpv_bounds_to_osd(osd_hwnd, mpv_hwnd);
+            }
+            win32::focus_osd_window_if_app_active(app, osd_hwnd, mpv_hwnd, true);
             let active_mpv = self.active_mpv_hwnd.clone();
             let app_for_fs = app.clone();
             tokio::spawn(async move {
-                for delay_ms in [30_u64, 80_u64, 180_u64] {
+                for delay_ms in [40_u64, 120_u64, 240_u64] {
                     tokio::time::sleep(Duration::from_millis(delay_ms)).await;
                     win32::clear_osd_redirection_surface(osd_hwnd);
                     let h = active_mpv.load(Ordering::SeqCst);
                     if h != 0 {
-                        win32::strip_mpv_window_chrome(h);
                         win32::sync_mpv_bounds_to_osd(osd_hwnd, h);
                     }
+                    win32::focus_osd_window_if_app_active(&app_for_fs, osd_hwnd, h, true);
                 }
-                win32::ensure_osd_webview_controller_focus(&app_for_fs);
             });
         }
 
@@ -1069,6 +1095,27 @@ impl MpvState {
         }
 
         Ok(next_fs)
+    }
+
+    /// Politely brings `player-osd` to foreground and moves keyboard focus into its WebView2
+    /// controller on the UI thread (used on cold frontend mount and from "聚焦窗口" button).
+    pub async fn focus_osd(&self, app: &AppHandle) -> AppResult<()> {
+        let osd_hwnd = {
+            let guard = self.active_control.lock().await;
+            guard.as_ref().map(|c| c.osd_hwnd).unwrap_or(0)
+        };
+        let resolved_osd_hwnd = if osd_hwnd != 0 {
+            osd_hwnd
+        } else {
+            app.get_webview_window(win32::PLAYER_OSD_WINDOW_LABEL)
+                .and_then(|w| win32::extract_hwnd_isize(&w))
+                .unwrap_or(0)
+        };
+        if resolved_osd_hwnd != 0 {
+            let mpv_hwnd = self.active_mpv_hwnd.load(Ordering::SeqCst);
+            win32::focus_osd_window_if_app_active(app, resolved_osd_hwnd, mpv_hwnd, true);
+        }
+        Ok(())
     }
 
     /// Refreshes one-shot diagnostic properties from mpv and returns `MpvStatsSnapshot` (`62_player_stats.png`).
@@ -2830,6 +2877,7 @@ mod tests {
         assert!(embedded_args.contains(&"--start=42.500".to_string()));
         assert!(embedded_args.contains(&"--aid=2".to_string()));
         assert!(embedded_args.contains(&"--sid=no".to_string()));
+        assert!(embedded_args.contains(&"--volume-max=150".to_string()));
         assert!(embedded_args.contains(&"--osc=no".to_string()));
         assert!(embedded_args.contains(&"--no-border".to_string()));
         assert!(embedded_args.contains(&"--title-bar=no".to_string()));

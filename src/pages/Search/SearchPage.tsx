@@ -63,7 +63,6 @@ export const SearchPage: React.FC<SearchPageProps> = ({ initialKeyword = "" }) =
 
   const [keyword, setKeyword] = useState(initialKeyword);
   const [debouncedKeyword, setDebouncedKeyword] = useState(initialKeyword.trim());
-  const [aggregateSearch, setAggregateSearch] = useState(true);
   const [selectedTypes, setSelectedTypes] = useState<EmbyItemType[]>(["Movie", "Series"]);
   const [selectedServerScope, setSelectedServerScope] = useState<string>("all");
 
@@ -255,7 +254,7 @@ export const SearchPage: React.FC<SearchPageProps> = ({ initialKeyword = "" }) =
   };
 
   return (
-    <div className="min-h-screen w-full bg-[#0B1118] pb-14">
+    <div className="min-h-screen w-full bg-[#0B1118] pt-[13px] pb-14">
       {/* Centered 555px Stadium Search Capsule inside the 64px Top AppBar (`33_search_landing.png`, `34_search_results.png`) */}
       <div
         ref={searchBoxRef}
@@ -335,23 +334,8 @@ export const SearchPage: React.FC<SearchPageProps> = ({ initialKeyword = "" }) =
 
       {/* Main Search Content below AppBar (`y = 74px`) */}
       <div className="mt-[23px] px-9">
-        {/* Row 1: Aggregate Toggle + Divider + Type Filter Chips (`33_search_landing.png`) */}
+        {/* Row 1: Type Filter Chips (`33_search_landing.png`) */}
         <div className="flex flex-wrap items-center gap-2.5">
-          <button
-            type="button"
-            onClick={() => setAggregateSearch((v) => !v)}
-            className={cn(
-              "h-[32px] rounded-full border px-4 text-[12.5px] font-medium transition",
-              aggregateSearch
-                ? "border-white/[0.15] bg-[#3B424C] text-white"
-                : "border-white/[0.12] bg-white/[0.03] text-white/80 hover:border-white/25",
-            )}
-          >
-            聚合搜索
-          </button>
-
-          <span className="mx-0.5 h-[18px] w-px bg-white/[0.15]" aria-hidden="true" />
-
           {TYPE_FILTER_CHIPS.map((chip) => {
             const active = selectedTypes.includes(chip.type);
             return (

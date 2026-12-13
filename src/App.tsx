@@ -21,9 +21,14 @@ const MainShell: React.FC = () => {
   const {
     currentRoute,
     refreshServers,
+    settings,
     activePlayerSession,
     setActivePlayerSession,
   } = useAppStore();
+
+  const isEmbeddedPlayerActive = Boolean(
+    activePlayerSession && activePlayerSession.playerMode === "embedded_osd",
+  );
 
   useEffect(() => {
     if (isDedicatedPlayerWindow) {
@@ -33,6 +38,36 @@ const MainShell: React.FC = () => {
       document.documentElement.classList.remove("player-osd-transparent");
     };
   }, []);
+
+  useEffect(() => {
+    const root = document.documentElement;
+    if (isDedicatedPlayerWindow || isEmbeddedPlayerActive) {
+      root.setAttribute("data-theme", "dark");
+      return;
+    }
+
+    const mode = settings.general.themeMode;
+    if (mode === "light" || mode === "dark") {
+      root.setAttribute("data-theme", mode);
+      return;
+    }
+
+    const mql = window.matchMedia("(prefers-color-scheme: light)");
+    const applySystemTheme = (matchesLight: boolean) => {
+      root.setAttribute("data-theme", matchesLight ? "light" : "dark");
+    };
+    applySystemTheme(mql.matches);
+
+    const onChange = (event: MediaQueryListEvent) => {
+      applySystemTheme(event.matches);
+    };
+    if (typeof mql.addEventListener === "function") {
+      mql.addEventListener("change", onChange);
+      return () => mql.removeEventListener("change", onChange);
+    }
+    mql.addListener(onChange);
+    return () => mql.removeListener(onChange);
+  }, [settings.general.themeMode, isEmbeddedPlayerActive]);
 
   if (isDedicatedPlayerWindow) {
     return <PlayerOsdView />;
@@ -103,9 +138,9 @@ const MainShell: React.FC = () => {
   };
 
   return (
-    <div className="flex h-screen w-screen flex-col overflow-hidden bg-[#0B1118] text-[#F5F7FA]">
+    <div className="flex h-screen w-screen flex-col overflow-hidden bg-[var(--bg-canvas)] text-[var(--text-primary)] transition-colors duration-200">
       <AppTitleBar onRefresh={() => void refreshServers()} />
-      <div className="relative flex-1 overflow-y-auto">{renderRoute()}</div>
+      <div className="no-scrollbar relative flex-1 overflow-y-auto">{renderRoute()}</div>
       <AddServerDialog />
     </div>
   );

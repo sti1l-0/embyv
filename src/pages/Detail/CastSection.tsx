@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, User } from "lucide-react";
 import { buildEmbyImageUrl } from "@/services";
+import { useHorizontalWheel } from "@/lib/useHorizontalWheel";
 import { useAppStore } from "@/stores/AppStore";
 import type { EmbyPersonRole, EmbyServerAccount } from "@/types";
 
@@ -71,6 +72,7 @@ const PersonAvatar: React.FC<{
 export const CastSection: React.FC<CastSectionProps> = ({ people, server }) => {
   const { pushRoute } = useAppStore();
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const scrollWheelRef = useHorizontalWheel(scrollRef);
   const [canScrollLeft, setCanScrollLeft] = useState(false);
   const [canScrollRight, setCanScrollRight] = useState(false);
 
@@ -138,15 +140,8 @@ export const CastSection: React.FC<CastSectionProps> = ({ people, server }) => {
         )}
 
         <div
-          ref={scrollRef}
+          ref={scrollWheelRef}
           onScroll={updateScrollEdges}
-          onWheel={(e) => {
-            const el = scrollRef.current;
-            if (!el) return;
-            if (Math.abs(e.deltaY) > Math.abs(e.deltaX) && el.scrollWidth > el.clientWidth) {
-              el.scrollLeft += e.deltaY;
-            }
-          }}
           className="flex gap-[26px] overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
         >
           {people.map((person, index) => (

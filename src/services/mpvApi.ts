@@ -76,6 +76,10 @@ export const mpvApi = {
     return invoke<boolean>("mpv_toggle_fullscreen");
   },
 
+  focusOsd(): Promise<void> {
+    return invoke<void>("mpv_focus_osd");
+  },
+
   getState(): Promise<MpvPlayerState | null> {
     return invoke<MpvPlayerState | null>("mpv_get_state");
   },
