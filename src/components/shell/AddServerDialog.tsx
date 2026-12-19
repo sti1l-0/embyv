@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { CheckCircle2, Eye, EyeOff, Loader2, Wifi, X } from "lucide-react";
 import { embyApi } from "@/services";
 import { useAppStore } from "@/stores/AppStore";
@@ -25,24 +25,36 @@ export const AddServerDialog: React.FC = () => {
   const [pingResult, setPingResult] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const submitSeqRef = useRef(0);
+  const pingSeqRef = useRef(0);
+
+  const handleCloseDialog = useCallback(() => {
+    submitSeqRef.current += 1;
+    pingSeqRef.current += 1;
+    setSubmitting(false);
+    setPinging(false);
+    setAddServerOpen(false);
+  }, [setAddServerOpen]);
 
   useEffect(() => {
     if (isAddServerOpen) {
       setErrorMsg(null);
       setPingResult(null);
+      setSubmitting(false);
+      setPinging(false);
     }
   }, [isAddServerOpen]);
 
   useEffect(() => {
     if (!isAddServerOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !submitting) {
-        setAddServerOpen(false);
+      if (e.key === "Escape") {
+        handleCloseDialog();
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [isAddServerOpen, submitting, setAddServerOpen]);
+  }, [isAddServerOpen, handleCloseDialog]);
 
   if (!isAddServerOpen) return null;
 
@@ -75,23 +87,28 @@ export const AddServerDialog: React.FC = () => {
       setErrorMsg("请先输入 Emby 服务器地址");
       return;
     }
+    const seq = ++pingSeqRef.current;
     setErrorMsg(null);
     setPingResult(null);
     setPinging(true);
     try {
       const info = await embyApi.pingServer(targetUrl, settings.network.ignoreSsl);
+      if (pingSeqRef.current !== seq) return;
       setPingResult(`${info.serverName} (v${info.version})`);
       if (!displayName.trim() && info.serverName) {
         setDisplayName(info.serverName);
       }
     } catch (err) {
+      if (pingSeqRef.current !== seq) return;
       const message =
         typeof err === "object" && err !== null && "message" in err
           ? String((err as { message: unknown }).message)
           : String(err);
       setErrorMsg(message || "无法连接到该服务器，请检查地址或端口");
     } finally {
-      setPinging(false);
+      if (pingSeqRef.current === seq) {
+        setPinging(false);
+      }
     }
   };
 
@@ -106,6 +123,7 @@ export const AddServerDialog: React.FC = () => {
       return;
     }
 
+    const seq = ++submitSeqRef.current;
     setErrorMsg(null);
     setSubmitting(true);
 
@@ -126,17 +144,21 @@ export const AddServerDialog: React.FC = () => {
         ignoreSsl: settings.network.ignoreSsl,
       });
 
+      if (submitSeqRef.current !== seq) return;
       setActiveServerState(account);
       setPassword("");
       setAddServerOpen(false);
     } catch (err) {
+      if (submitSeqRef.current !== seq) return;
       const message =
         typeof err === "object" && err !== null && "message" in err
           ? String((err as { message: unknown }).message)
           : String(err);
       setErrorMsg(message || "登录失败，请检查服务器地址、端口及账号密码");
     } finally {
-      setSubmitting(false);
+      if (submitSeqRef.current === seq) {
+        setSubmitting(false);
+      }
     }
   };
 
@@ -146,8 +168,8 @@ export const AddServerDialog: React.FC = () => {
   return (
     <div
       onMouseDown={(e) => {
-        if (e.target === e.currentTarget && !submitting) {
-          setAddServerOpen(false);
+        if (e.target === e.currentTarget) {
+          handleCloseDialog();
         }
       }}
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 backdrop-blur-[2px] px-4"
@@ -158,8 +180,7 @@ export const AddServerDialog: React.FC = () => {
           <h2 className="text-[18px] font-bold tracking-tight text-[#F5F7FA]">添加服务器</h2>
           <button
             type="button"
-            disabled={submitting}
-            onClick={() => setAddServerOpen(false)}
+            onClick={handleCloseDialog}
             className="flex h-8 w-8 items-center justify-center rounded-full border border-white/[0.12] bg-[#22272E] text-white/75 hover:bg-[#2C333C] hover:text-white transition"
           >
             <X className="h-4 w-4" />
@@ -341,9 +362,8 @@ export const AddServerDialog: React.FC = () => {
           <div className="mt-2 flex items-center justify-end gap-3">
             <button
               type="button"
-              disabled={submitting}
-              onClick={() => setAddServerOpen(false)}
-              className="h-[38px] min-w-[88px] rounded-full border border-white/[0.12] bg-[#22272E] px-5 text-[13.5px] font-medium text-[#F5F7FA] hover:bg-[#2C333C] disabled:opacity-50 transition"
+              onClick={handleCloseDialog}
+              className="h-[38px] min-w-[88px] rounded-full border border-white/[0.12] bg-[#22272E] px-5 text-[13.5px] font-medium text-[#F5F7FA] hover:bg-[#2C333C] transition"
             >
               取消
             </button>

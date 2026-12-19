@@ -135,6 +135,11 @@ pub async fn mpv_focus_osd(app: AppHandle, state: State<'_, AppState>) -> AppRes
 }
 
 #[tauri::command]
+pub fn mpv_begin_window_drag(app: AppHandle) {
+    crate::mpv::win32::start_osd_custom_drag(app);
+}
+
+#[tauri::command]
 pub async fn mpv_get_state(state: State<'_, AppState>) -> AppResult<Option<MpvPlayerState>> {
     Ok(state.mpv.snapshot().await)
 }

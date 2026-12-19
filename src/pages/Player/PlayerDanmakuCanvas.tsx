@@ -1,5 +1,6 @@
-import React, { useEffect, useRef } from "react";
+import React, { useEffect, useMemo, useRef } from "react";
 import { cn } from "@/lib/format";
+import { processDanmakuComments } from "@/lib/danmakuFilter";
 import type { DanmakuComment, DanmakuSettings } from "@/types";
 
 interface PlayerDanmakuCanvasProps {
@@ -7,6 +8,7 @@ interface PlayerDanmakuCanvasProps {
   settings: DanmakuSettings;
   positionSeconds: number;
   paused: boolean;
+  suspended?: boolean;
   buffering: boolean;
   playbackSpeed: number;
 }
@@ -47,17 +49,37 @@ export const PlayerDanmakuCanvas: React.FC<PlayerDanmakuCanvasProps> = ({
   settings,
   positionSeconds,
   paused,
+  suspended = false,
   buffering,
   playbackSpeed,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
+  // Filter & optionally merge duplicates whenever comments or filter rules change
+  const effectiveComments = useMemo(
+    () => processDanmakuComments(comments, settings).processed,
+    [
+      comments,
+      settings.blockScroll,
+      settings.blockTop,
+      settings.blockBottom,
+      settings.blockColor,
+      settings.blockedKeywords,
+      settings.mergeDuplicates,
+    ],
+  );
+
   // Live refs read inside the 60/120Hz rAF loop
-  const commentsRef = useRef<DanmakuComment[]>(comments);
+  const commentsRef = useRef<DanmakuComment[]>(effectiveComments);
   const settingsRef = useRef<DanmakuSettings>(settings);
   const pausedRef = useRef<boolean>(paused);
+  const suspendedRef = useRef<boolean>(suspended);
   const bufferingRef = useRef<boolean>(buffering);
   const playbackSpeedRef = useRef<number>(playbackSpeed || 1.0);
+
+  useEffect(() => {
+    suspendedRef.current = suspended;
+  }, [suspended]);
 
   // Smooth inter-frame clock anchored to `mpv` `positionSeconds` updates (~5Hz -> 60/144Hz)
   const clockRef = useRef<{
@@ -81,13 +103,13 @@ export const PlayerDanmakuCanvas: React.FC<PlayerDanmakuCanvasProps> = ({
   const needsResyncRef = useRef<boolean>(true);
 
   useEffect(() => {
-    commentsRef.current = comments;
+    commentsRef.current = effectiveComments;
     activeScrollRef.current = [];
     activeTopRef.current = [];
     activeBottomRef.current = [];
     cursorIdxRef.current = 0;
     needsResyncRef.current = true;
-  }, [comments]);
+  }, [effectiveComments]);
 
   useEffect(() => {
     const prevEnabled = settingsRef.current.enabled;
@@ -233,6 +255,14 @@ export const PlayerDanmakuCanvas: React.FC<PlayerDanmakuCanvasProps> = ({
       fontSpec: string,
     ) => {
       if (!c.text) return;
+      const maxOnScreen = Math.max(0, Math.floor(cfg.maxOnScreen ?? 0));
+      if (maxOnScreen > 0) {
+        const activeCount =
+          activeScrollRef.current.length +
+          activeTopRef.current.length +
+          activeBottomRef.current.length;
+        if (activeCount >= maxOnScreen) return;
+      }
       const textWidth = measureTextCached(c.text, fontSpec);
       const speedFactor =
         Math.max(0.35, cfg.speed || 1.0) *
@@ -358,6 +388,10 @@ export const PlayerDanmakuCanvas: React.FC<PlayerDanmakuCanvasProps> = ({
     };
 
     const renderFrame = (now: number) => {
+      if (suspendedRef.current) {
+        rafId = window.requestAnimationFrame(renderFrame);
+        return;
+      }
       ensureCanvasMetrics();
       ctx.clearRect(0, 0, logicalW, logicalH);
 
@@ -382,14 +416,45 @@ export const PlayerDanmakuCanvas: React.FC<PlayerDanmakuCanvasProps> = ({
       );
       const lineGap = Math.max(0, cfg.gap ?? 4);
       const lineHeight = fontPx + lineGap;
-      const fontSpec = `600 ${fontPx}px "${cfg.fontFamily || "Microsoft YaHei UI"}", "Microsoft YaHei UI", "PingFang SC", sans-serif`;
+      const fontWeight = cfg.fontWeight || 600;
+      const outlineStyle = cfg.outlineStyle || "stroke";
+      const fontSpec = `${fontWeight} ${fontPx}px "${cfg.fontFamily || "Microsoft YaHei UI"}", "Microsoft YaHei UI", "PingFang SC", sans-serif`;
 
       ctx.font = fontSpec;
       ctx.textBaseline = "top";
       ctx.lineJoin = "round";
       ctx.miterLimit = 2;
-      ctx.lineWidth = Math.max(2.2, fontPx * 0.095);
       ctx.globalAlpha = Math.min(1, Math.max(0.08, (cfg.opacity ?? 100) / 100));
+
+      const drawDanmakuText = (text: string, x: number, y: number, colorHex: string) => {
+        if (outlineStyle === "shadow") {
+          ctx.shadowColor = "rgba(0, 0, 0, 0.92)";
+          ctx.shadowBlur = 4;
+          ctx.shadowOffsetX = 1.5;
+          ctx.shadowOffsetY = 1.5;
+          ctx.fillStyle = colorHex;
+          ctx.fillText(text, x, y);
+          ctx.shadowColor = "transparent";
+          ctx.shadowBlur = 0;
+          ctx.shadowOffsetX = 0;
+          ctx.shadowOffsetY = 0;
+        } else if (outlineStyle === "none") {
+          ctx.fillStyle = colorHex;
+          ctx.fillText(text, x, y);
+        } else {
+          ctx.lineWidth =
+            outlineStyle === "heavy"
+              ? Math.max(3.6, fontPx * 0.145)
+              : Math.max(2.2, fontPx * 0.095);
+          ctx.strokeStyle =
+            outlineStyle === "heavy"
+              ? "rgba(0, 0, 0, 0.96)"
+              : "rgba(0, 0, 0, 0.88)";
+          ctx.strokeText(text, x, y);
+          ctx.fillStyle = colorHex;
+          ctx.fillText(text, x, y);
+        }
+      };
 
       if (needsResyncRef.current) {
         needsResyncRef.current = false;
@@ -425,7 +490,11 @@ export const PlayerDanmakuCanvas: React.FC<PlayerDanmakuCanvasProps> = ({
       }
 
       const topMargin = 24;
-      const bottomMargin = 96;
+      const preventSub = cfg.preventSubtitleOverlap ?? true;
+      const bottomMargin = preventSub ? 120 : 48;
+      const displayArea = Math.min(1.0, Math.max(0.25, cfg.displayArea ?? 1.0));
+      const usableHeight = Math.max(fontPx, logicalH - topMargin - (preventSub ? 120 : 32));
+      const maxScrollBottomY = topMargin + usableHeight * displayArea;
 
       // Prune & draw scrolling danmaku
       const nextScroll: ActiveScrollItem[] = [];
@@ -435,11 +504,8 @@ export const PlayerDanmakuCanvas: React.FC<PlayerDanmakuCanvasProps> = ({
         const x = logicalW - item.velocityPxPerSec * Math.max(0, elapsed);
         if (x + item.widthPx < -10) continue;
         const y = topMargin + item.lane * lineHeight;
-        if (y + fontPx <= logicalH - 32) {
-          ctx.strokeStyle = "rgba(0, 0, 0, 0.88)";
-          ctx.strokeText(item.text, x, y);
-          ctx.fillStyle = item.colorHex;
-          ctx.fillText(item.text, x, y);
+        if (y + fontPx <= maxScrollBottomY) {
+          drawDanmakuText(item.text, x, y, item.colorHex);
         }
         nextScroll.push(item);
       }
@@ -452,10 +518,9 @@ export const PlayerDanmakuCanvas: React.FC<PlayerDanmakuCanvasProps> = ({
         if (elapsed < -0.25 || elapsed >= item.durationSec) continue;
         const x = (logicalW - item.widthPx) / 2;
         const y = topMargin + item.lane * lineHeight;
-        ctx.strokeStyle = "rgba(0, 0, 0, 0.90)";
-        ctx.strokeText(item.text, x, y);
-        ctx.fillStyle = item.colorHex;
-        ctx.fillText(item.text, x, y);
+        if (y + fontPx <= maxScrollBottomY) {
+          drawDanmakuText(item.text, x, y, item.colorHex);
+        }
         nextTop.push(item);
       }
       activeTopRef.current = nextTop;
@@ -468,10 +533,7 @@ export const PlayerDanmakuCanvas: React.FC<PlayerDanmakuCanvasProps> = ({
         const x = (logicalW - item.widthPx) / 2;
         const y = logicalH - bottomMargin - fontPx - item.lane * lineHeight;
         if (y >= topMargin) {
-          ctx.strokeStyle = "rgba(0, 0, 0, 0.90)";
-          ctx.strokeText(item.text, x, y);
-          ctx.fillStyle = item.colorHex;
-          ctx.fillText(item.text, x, y);
+          drawDanmakuText(item.text, x, y, item.colorHex);
         }
         nextBottom.push(item);
       }

@@ -14,6 +14,7 @@ import {
   Volume2,
   VolumeX,
 } from "lucide-react";
+import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { danmakuApi, mpvApi } from "@/services";
@@ -50,6 +51,12 @@ import {
 } from "./PlayerSubtitleModal";
 import { PlayerDanmakuCanvas } from "./PlayerDanmakuCanvas";
 import { PlayerDanmakuModal } from "./PlayerDanmakuModal";
+import {
+  getDanmakuVideoMemory,
+  mergeDanmakuPools,
+  processDanmakuComments,
+  saveDanmakuVideoMemory,
+} from "@/lib/danmakuFilter";
 import { PlayerStatsOverlay } from "./PlayerStatsOverlay";
 
 export interface PlayerOsdViewProps {
@@ -414,6 +421,41 @@ export const PlayerOsdView: React.FC<PlayerOsdViewProps> = ({
         statusMessage: null,
       });
 
+      const memory = getDanmakuVideoMemory(opts.itemId);
+      if (
+        memory &&
+        typeof memory.delaySeconds === "number" &&
+        memory.delaySeconds !== settings.danmaku.delaySeconds
+      ) {
+        handlePatchDanmakuSettings({ delaySeconds: memory.delaySeconds });
+      }
+
+      if (memory?.episodeId) {
+        try {
+          const remembered = await danmakuApi.loadEpisode({
+            episodeId: memory.episodeId,
+            animeTitle: memory.animeTitle ?? undefined,
+            episodeTitle: memory.episodeTitle ?? undefined,
+          });
+          if (lastMatchedItemIdRef.current !== opts.itemId) return;
+          if (remembered.comments.length > 0) {
+            applyDanmakuResult(remembered);
+            setDanmakuError(null);
+            const epLabel = [remembered.animeTitle, remembered.episodeTitle]
+              .filter(Boolean)
+              .join(" ");
+            showTransientHud(
+              `已恢复记忆弹幕：${epLabel || opts.title} (${remembered.comments.length} 条)`,
+              2200,
+            );
+            setIsDanmakuLoading(false);
+            return;
+          }
+        } catch {
+          // Fall back to autoMatch if remembered episode fails
+        }
+      }
+
       const { seasonNumber, episodeNumber } = parseSeasonEpisodeFromSubTitle(
         opts.subTitle,
       );
@@ -714,14 +756,31 @@ export const PlayerOsdView: React.FC<PlayerOsdViewProps> = ({
     };
   }, [statsEnabled]);
 
+  const [isWindowDragging, setIsWindowDragging] = useState(false);
+
+  useEffect(() => {
+    let unlisten: (() => void) | null = null;
+    void listen<boolean>("mpv://drag-state", (e) => {
+      setIsWindowDragging(Boolean(e.payload));
+    })
+      .then((fn) => {
+        unlisten = fn;
+      })
+      .catch(() => undefined);
+    return () => {
+      if (unlisten) unlisten();
+    };
+  }, []);
+
   const isMenuOrModalOpen =
     openPopup !== null || isSubtitleModalOpen || isDanmakuModalOpen;
   const isOsdVisible =
-    !mouseIdleHidden ||
-    paused ||
-    isMenuOrModalOpen ||
-    isScrubbing ||
-    Boolean(errorInfo);
+    !isWindowDragging &&
+    (!mouseIdleHidden ||
+      paused ||
+      isMenuOrModalOpen ||
+      isScrubbing ||
+      Boolean(errorInfo));
 
   const resetIdleTimer = useCallback(() => {
     setMouseIdleHidden(false);
@@ -839,6 +898,14 @@ export const PlayerOsdView: React.FC<PlayerOsdViewProps> = ({
 
   const handlePatchDanmakuSettings = useCallback(
     (patch: Partial<DanmakuSettings>) => {
+      if (
+        typeof patch.delaySeconds === "number" &&
+        activeItemId
+      ) {
+        saveDanmakuVideoMemory(activeItemId, {
+          delaySeconds: patch.delaySeconds,
+        });
+      }
       void updateSettings({
         ...settings,
         danmaku: {
@@ -847,7 +914,12 @@ export const PlayerOsdView: React.FC<PlayerOsdViewProps> = ({
         },
       }).catch(() => undefined);
     },
-    [settings, updateSettings],
+    [activeItemId, settings, updateSettings],
+  );
+
+  const danmakuFilterStats = useMemo(
+    () => processDanmakuComments(danmakuComments, settings.danmaku),
+    [danmakuComments, settings.danmaku],
   );
 
   const handleToggleDanmaku = useCallback(() => {
@@ -1262,6 +1334,31 @@ export const PlayerOsdView: React.FC<PlayerOsdViewProps> = ({
         return;
       }
 
+      if (
+        !e.ctrlKey &&
+        !e.altKey &&
+        !e.metaKey &&
+        !e.shiftKey &&
+        (e.key === "d" || e.key === "D")
+      ) {
+        consumeKey();
+        handleToggleDanmaku();
+        return;
+      }
+
+      if (e.shiftKey && (e.key === "{" || e.key === "}")) {
+        consumeKey();
+        const delta = e.key === "{" ? -0.5 : 0.5;
+        const nextDelay =
+          Math.round(((settings.danmaku.delaySeconds || 0) + delta) * 10) / 10;
+        handlePatchDanmakuSettings({ delaySeconds: nextDelay });
+        showTransientHud(
+          `弹幕同步：${nextDelay > 0 ? `+${nextDelay.toFixed(1)}` : nextDelay.toFixed(1)}s`,
+          1600,
+        );
+        return;
+      }
+
       if (e.key === "[" || e.key === "]") {
         consumeKey();
         const idx = SPEED_OPTIONS.findIndex((s) => Math.abs(s - speed) < 0.04);
@@ -1435,6 +1532,7 @@ export const PlayerOsdView: React.FC<PlayerOsdViewProps> = ({
         settings={settings.danmaku}
         positionSeconds={playerState?.positionSeconds ?? 0}
         paused={paused}
+        suspended={isWindowDragging}
         buffering={Boolean(playerState?.buffering)}
         playbackSpeed={
           isLongPressBoosting ? settings.player.longPressSpeed || 2.5 : speed
@@ -1463,6 +1561,22 @@ export const PlayerOsdView: React.FC<PlayerOsdViewProps> = ({
       </div>
 
       {/* Top-Right real-time bitrate / speed readout (`55_player_fullscreen.png`: `4.8 MB/s`) — follows HUD visibility */}
+      {/* Top Transparent Window Drag Region (Non-Fullscreen, custom 120Hz Win32 drag bypassing SC_MOVE DWM stall) */}
+      {!fullscreen && (
+        <div
+          onMouseDown={(e) => {
+            if (e.button === 0) {
+              e.preventDefault();
+              e.stopPropagation();
+              void mpvApi.beginWindowDrag().catch(() => undefined);
+            }
+          }}
+          onClick={(e) => e.stopPropagation()}
+          title="按住拖动窗口"
+          className="fixed inset-x-0 top-0 z-[22] h-[36px] select-none bg-transparent"
+        />
+      )}
+
       {throughputText && (
         <div
           style={{
@@ -1964,18 +2078,42 @@ export const PlayerOsdView: React.FC<PlayerOsdViewProps> = ({
         />
       )}
 
-      {/* 2-Page Danmaku Settings & Source Matcher Modal (`61`) */}
+      {/* 3-Page Danmaku Settings, Blocking & Source Matcher Modal (`61`) */}
       {isDanmakuModalOpen && (
         <PlayerDanmakuModal
           settings={settings.danmaku}
           matchedInfo={danmakuMatchedInfo}
+          blockedCount={danmakuFilterStats.blockedCount}
+          mergedCount={danmakuFilterStats.mergedCount}
           isAutoMatching={isDanmakuLoading}
           danmakuError={danmakuError}
           initialCandidates={danmakuCandidates}
           defaultKeyword={displayTitle}
           onPatchSettings={handlePatchDanmakuSettings}
-          onDanmakuLoaded={(res, notice) => {
+          onDanmakuLoaded={(res, notice, opts) => {
+            if (opts?.merge && res.comments.length > 0) {
+              setDanmakuComments((prev) => {
+                const merged = mergeDanmakuPools(prev, res.comments);
+                setDanmakuMatchedInfo((info) => ({
+                  ...info,
+                  matched: true,
+                  count: merged.length,
+                  sourceLabel: "多源合并弹幕",
+                }));
+                return merged;
+              });
+              setDanmakuError(null);
+              showTransientHud(notice, 2000);
+              return;
+            }
             applyDanmakuResult(res);
+            if (activeItemId && opts?.episodeId) {
+              saveDanmakuVideoMemory(activeItemId, {
+                episodeId: opts.episodeId,
+                animeTitle: res.animeTitle,
+                episodeTitle: res.episodeTitle,
+              });
+            }
             if (res.comments.length > 0) {
               setDanmakuError(null);
             }

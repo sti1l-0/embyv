@@ -110,6 +110,7 @@ pub fn run() {
             mpv::commands::mpv_set_subtitle_style,
             mpv::commands::mpv_toggle_fullscreen,
             mpv::commands::mpv_focus_osd,
+            mpv::commands::mpv_begin_window_drag,
             mpv::commands::mpv_get_state,
             mpv::commands::mpv_get_stats,
             mpv::commands::mpv_command,

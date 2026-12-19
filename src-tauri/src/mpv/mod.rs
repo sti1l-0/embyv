@@ -785,6 +785,19 @@ impl MpvState {
         }
     }
 
+    pub fn active_mpv_hwnd_val(&self) -> isize {
+        self.active_mpv_hwnd.load(Ordering::SeqCst)
+    }
+
+    pub async fn is_paused(&self) -> bool {
+        self.current_state
+            .read()
+            .await
+            .as_ref()
+            .map(|s| s.paused)
+            .unwrap_or(false)
+    }
+
     pub async fn set_pause(&self, app: &AppHandle, paused: bool) -> AppResult<()> {
         let (ipc, progress_tx) = self.require_ipc_and_progress().await?;
         ipc.set_property("pause", json!(paused)).await?;
@@ -1163,21 +1176,19 @@ impl MpvState {
         &self,
         app: &AppHandle,
         osd_hwnd: isize,
-        main_was_hidden: bool,
+        #[allow(dead_code)]
+    main_was_hidden: bool,
     ) {
         *self.current_state.write().await = None;
         *self.current_stats.write().await = None;
         self.closing_guard.store(true, Ordering::SeqCst);
         self.active_mpv_hwnd.store(0, Ordering::SeqCst);
         win32::detach_osd_owner(osd_hwnd);
+        // Restore & focus main window BEFORE closing player-osd so our process retains foreground rights
+        let _ = main_was_hidden;
+        win32::restore_and_focus_main_window(app);
         if let Some(osd_win) = app.get_webview_window(win32::PLAYER_OSD_WINDOW_LABEL) {
             let _ = osd_win.close();
-        }
-        if main_was_hidden {
-            if let Some(main_win) = app.get_webview_window("main") {
-                let _ = main_win.show();
-                let _ = main_win.set_focus();
-            }
         }
     }
 
@@ -1404,6 +1415,7 @@ struct SupervisorContext {
     season_id: Option<String>,
     next_episode_item_id: Option<String>,
     osd_hwnd: isize,
+    #[allow(dead_code)]
     main_was_hidden: bool,
 }
 
@@ -2084,15 +2096,13 @@ async fn run_session_supervisor(mut ctx: SupervisorContext) {
         if ctx.session_info.player_mode == PlayerMode::EmbeddedOsd {
             ctx.mpv_state.closing_guard.store(true, Ordering::SeqCst);
             win32::detach_osd_owner(ctx.osd_hwnd);
+            // Restore & focus main window BEFORE closing player-osd so our process retains foreground rights
+            win32::restore_and_focus_main_window(&ctx.app);
             if let Some(osd_win) = ctx.app.get_webview_window(win32::PLAYER_OSD_WINDOW_LABEL) {
                 let _ = osd_win.close();
             }
-        }
-        if ctx.main_was_hidden {
-            if let Some(main_win) = ctx.app.get_webview_window("main") {
-                let _ = main_win.show();
-                let _ = main_win.set_focus();
-            }
+        } else {
+            win32::restore_and_focus_main_window(&ctx.app);
         }
     }
 

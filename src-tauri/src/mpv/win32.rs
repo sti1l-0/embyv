@@ -7,7 +7,10 @@ use std::{
 };
 
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
+use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
+
+static OSD_IN_SIZEMOVE: AtomicBool = AtomicBool::new(false);
+static OSD_CUSTOM_DRAG_ACTIVE: AtomicBool = AtomicBool::new(false);
 
 use crate::{
     error::{AppError, AppResult},
@@ -470,6 +473,142 @@ pub fn sync_mpv_bounds_to_osd(osd_hwnd: isize, mpv_hwnd: isize) {
     }
 }
 
+/// Custom 120Hz `GetCursorPos` + `SetWindowPos` window drag for `player-osd` + live `mpv_hwnd`.
+/// Completely bypasses Windows 11's laggy `SC_MOVE` modal loop (`data-tauri-drag-region`),
+/// moving both `mpv_hwnd` (async) and `osd_hwnd` together at a clean 120Hz pace so the live
+/// video stays visible without any opaque placeholder box.
+#[cfg(target_os = "windows")]
+pub fn start_osd_custom_drag(app: AppHandle) {
+    if OSD_CUSTOM_DRAG_ACTIVE.swap(true, Ordering::SeqCst) {
+        return;
+    }
+
+    let Some(osd_win) = app.get_webview_window(PLAYER_OSD_WINDOW_LABEL) else {
+        OSD_CUSTOM_DRAG_ACTIVE.store(false, Ordering::SeqCst);
+        return;
+    };
+    let Some(osd_hwnd) = extract_hwnd_isize(&osd_win) else {
+        OSD_CUSTOM_DRAG_ACTIVE.store(false, Ordering::SeqCst);
+        return;
+    };
+
+    use windows_sys::Win32::Foundation::POINT;
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        GetCursorPos, SetWindowPos, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOOWNERZORDER,
+        SWP_NOSIZE, SWP_NOZORDER,
+    };
+
+    let mut start_pt = POINT { x: 0, y: 0 };
+    let got_cursor = unsafe { GetCursorPos(&mut start_pt) != 0 };
+    let Some((orig_x, orig_y, _, _)) = get_window_physical_bounds(osd_hwnd) else {
+        OSD_CUSTOM_DRAG_ACTIVE.store(false, Ordering::SeqCst);
+        return;
+    };
+    if !got_cursor {
+        OSD_CUSTOM_DRAG_ACTIVE.store(false, Ordering::SeqCst);
+        return;
+    }
+
+    OSD_IN_SIZEMOVE.store(true, Ordering::SeqCst);
+
+    tauri::async_runtime::spawn(async move {
+        let _ = app.emit_to(PLAYER_OSD_WINDOW_LABEL, "mpv://drag-state", true);
+
+        let mpv_hwnd = app
+            .try_state::<AppState>()
+            .map(|s| s.mpv.active_mpv_hwnd_val())
+            .unwrap_or(0);
+
+        // Smooth 120Hz (8ms) GetCursorPos -> SetWindowPos loop moving both mpv and osd together
+        let mut last_x = orig_x;
+        let mut last_y = orig_y;
+        loop {
+            let pressed = unsafe { (GetAsyncKeyState(VK_LBUTTON as i32) as u16) & 0x8000 != 0 };
+            if !pressed {
+                break;
+            }
+            let mut cur_pt = POINT { x: 0, y: 0 };
+            if unsafe { GetCursorPos(&mut cur_pt) != 0 } {
+                let next_x = orig_x + (cur_pt.x - start_pt.x);
+                let next_y = orig_y + (cur_pt.y - start_pt.y);
+                if next_x != last_x || next_y != last_y {
+                    unsafe {
+                        if mpv_hwnd != 0 {
+                            SetWindowPos(
+                                mpv_hwnd as _,
+                                std::ptr::null_mut(),
+                                next_x,
+                                next_y,
+                                0,
+                                0,
+                                SWP_NOSIZE
+                                    | SWP_NOZORDER
+                                    | SWP_NOACTIVATE
+                                    | SWP_NOOWNERZORDER
+                                    | SWP_ASYNCWINDOWPOS,
+                            );
+                        }
+                        SetWindowPos(
+                            osd_hwnd as _,
+                            std::ptr::null_mut(),
+                            next_x,
+                            next_y,
+                            0,
+                            0,
+                            SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER,
+                        );
+                    }
+                    last_x = next_x;
+                    last_y = next_y;
+                }
+            }
+            tokio::time::sleep(Duration::from_millis(8)).await;
+        }
+
+        // Mouse released: one final exact alignment to guarantee zero residual offset
+        let latest_mpv_hwnd = app
+            .try_state::<AppState>()
+            .map(|s| s.mpv.active_mpv_hwnd_val())
+            .unwrap_or(mpv_hwnd);
+        if latest_mpv_hwnd != 0 {
+            sync_mpv_bounds_to_osd(osd_hwnd, latest_mpv_hwnd);
+        }
+        OSD_IN_SIZEMOVE.store(false, Ordering::SeqCst);
+        OSD_CUSTOM_DRAG_ACTIVE.store(false, Ordering::SeqCst);
+        let _ = app.emit_to(PLAYER_OSD_WINDOW_LABEL, "mpv://drag-state", false);
+    });
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn start_osd_custom_drag(_app: AppHandle) {}
+
+/// Restores and focuses the main Embyv window (call BEFORE closing `player-osd` so our
+/// process still holds Windows Foreground Window privilege).
+pub fn restore_and_focus_main_window(app: &AppHandle) {
+    if let Some(main_win) = app.get_webview_window("main") {
+        let _ = main_win.unminimize();
+        let _ = main_win.show();
+        let _ = main_win.set_focus();
+        #[cfg(target_os = "windows")]
+        if let Some(main_hwnd) = extract_hwnd_isize(&main_win) {
+            let app_clone = app.clone();
+            let _ = app.run_on_main_thread(move || {
+                use windows_sys::Win32::UI::WindowsAndMessaging::{
+                    BringWindowToTop, SetForegroundWindow,
+                };
+                unsafe {
+                    let _ = BringWindowToTop(main_hwnd as _);
+                    let _ = SetForegroundWindow(main_hwnd as _);
+                }
+                if let Some(mw) = app_clone.get_webview_window("main") {
+                    let _ = mw.set_focus();
+                }
+            });
+        }
+    }
+}
+
 #[cfg(not(target_os = "windows"))]
 pub fn sync_mpv_bounds_to_osd(_osd_hwnd: isize, _mpv_hwnd: isize) {}
 
@@ -646,21 +785,23 @@ pub fn open_or_reuse_osd_window(
 
     osd_win.on_window_event(move |event| match event {
         WindowEvent::Moved(_) => {
-            if osd_hwnd != 0 {
-                clear_osd_redirection_surface(osd_hwnd);
-            }
-            let mpv_hwnd = active_mpv_hwnd.load(Ordering::SeqCst);
-            if mpv_hwnd != 0 && osd_hwnd != 0 {
-                sync_mpv_bounds_to_osd(osd_hwnd, mpv_hwnd);
+            // Skip redundant mpv syncing during custom 120Hz drag; sync programmatic moves only
+            if !OSD_IN_SIZEMOVE.load(Ordering::SeqCst) {
+                let mpv_hwnd = active_mpv_hwnd.load(Ordering::SeqCst);
+                if mpv_hwnd != 0 && osd_hwnd != 0 {
+                    sync_mpv_bounds_to_osd(osd_hwnd, mpv_hwnd);
+                }
             }
         }
         WindowEvent::Resized(_) => {
             if osd_hwnd != 0 {
                 install_osd_frameless_subclass_on_ui_thread(osd_hwnd);
             }
-            let mpv_hwnd = active_mpv_hwnd.load(Ordering::SeqCst);
-            if mpv_hwnd != 0 && osd_hwnd != 0 {
-                sync_mpv_bounds_to_osd(osd_hwnd, mpv_hwnd);
+            if !OSD_IN_SIZEMOVE.load(Ordering::SeqCst) {
+                let mpv_hwnd = active_mpv_hwnd.load(Ordering::SeqCst);
+                if mpv_hwnd != 0 && osd_hwnd != 0 {
+                    sync_mpv_bounds_to_osd(osd_hwnd, mpv_hwnd);
+                }
             }
         }
         WindowEvent::Focused(focused) => {
@@ -689,6 +830,8 @@ pub fn open_or_reuse_osd_window(
             }
         }
         WindowEvent::Destroyed => {
+            OSD_IN_SIZEMOVE.store(false, Ordering::SeqCst);
+            OSD_CUSTOM_DRAG_ACTIVE.store(false, Ordering::SeqCst);
             if !closing_guard.load(Ordering::SeqCst) {
                 let app_clone = app_for_events.clone();
                 tauri::async_runtime::spawn(async move {

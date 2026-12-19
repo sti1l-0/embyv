@@ -101,16 +101,54 @@ pub struct DanmakuRenderAssRequest {
     pub output_tag: Option<String>,
 }
 
+fn default_font_weight() -> u32 {
+    600
+}
+
+fn default_outline_style() -> String {
+    "stroke".to_string()
+}
+
+fn default_display_area() -> f64 {
+    1.0
+}
+
+fn default_true() -> bool {
+    true
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DanmakuSettings {
     pub enabled: bool,
     pub font_family: String,
     pub font_size: u32,
+    #[serde(default = "default_font_weight")]
+    pub font_weight: u32,
+    #[serde(default = "default_outline_style")]
+    pub outline_style: String,
     pub delay_seconds: f64,
     pub rows_scroll: u32,
     pub rows_top: u32,
     pub rows_bottom: u32,
+    #[serde(default = "default_display_area")]
+    pub display_area: f64,
+    #[serde(default = "default_true")]
+    pub prevent_subtitle_overlap: bool,
+    #[serde(default)]
+    pub max_on_screen: u32,
+    #[serde(default)]
+    pub merge_duplicates: bool,
+    #[serde(default)]
+    pub block_scroll: bool,
+    #[serde(default)]
+    pub block_top: bool,
+    #[serde(default)]
+    pub block_bottom: bool,
+    #[serde(default)]
+    pub block_color: bool,
+    #[serde(default)]
+    pub blocked_keywords: Vec<String>,
     pub scale: f64,
     pub gap: u32,
     pub opacity: u32,
@@ -129,10 +167,21 @@ impl Default for DanmakuSettings {
             enabled: true,
             font_family: "Microsoft YaHei UI".to_string(),
             font_size: 28,
+            font_weight: 600,
+            outline_style: "stroke".to_string(),
             delay_seconds: 0.0,
             rows_scroll: 5,
             rows_top: 3,
             rows_bottom: 3,
+            display_area: 1.0,
+            prevent_subtitle_overlap: true,
+            max_on_screen: 0,
+            merge_duplicates: false,
+            block_scroll: false,
+            block_top: false,
+            block_bottom: false,
+            block_color: false,
+            blocked_keywords: Vec::new(),
             scale: 1.0,
             gap: 4,
             opacity: 100,

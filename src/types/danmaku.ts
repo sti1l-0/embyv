@@ -69,20 +69,40 @@ export interface DanmakuRenderAssRequest {
   outputTag?: string;
 }
 
+export type DanmakuOutlineStyle = "stroke" | "heavy" | "shadow" | "none";
+
 /** Persistent Danmaku settings (`53_settings_danmaku.png`, `61_player_danmaku_settings.png`) */
 export interface DanmakuSettings {
   enabled: boolean;
   fontFamily: string;
   fontSize: number;
+  fontWeight: number;
+  outlineStyle: DanmakuOutlineStyle;
   delaySeconds: number;
   rowsScroll: number;
   rowsTop: number;
   rowsBottom: number;
+  /** Vertical screen coverage ratio: 0.25 | 0.5 | 0.75 | 1.0 */
+  displayArea: number;
+  /** Reserve bottom subtitle safe area for scrolling & bottom danmaku */
+  preventSubtitleOverlap: boolean;
+  /** Maximum active danmaku on screen simultaneously (0 = unlimited) */
+  maxOnScreen: number;
+  /** Merge identical danmaku within a short time window into `text ×N` */
+  mergeDuplicates: boolean;
+  /** Type-based blocking flags */
+  blockScroll: boolean;
+  blockTop: boolean;
+  blockBottom: boolean;
+  /** Block non-white colored danmaku */
+  blockColor: boolean;
+  /** Keyword / `/regex/` block rules */
+  blockedKeywords: string[];
   scale: number;
   gap: number;
   /** Percentage 10..100 */
   opacity: number;
-  /** Speed multiplier 0.5..2.0 */
+  /** Speed multiplier 0.5..2.5 */
   speed: number;
   followPlaybackSpeed: boolean;
   apiBaseUrl: string;
@@ -96,10 +116,21 @@ export const DEFAULT_DANMAKU_SETTINGS: DanmakuSettings = {
   enabled: true,
   fontFamily: "Microsoft YaHei UI",
   fontSize: 28,
+  fontWeight: 600,
+  outlineStyle: "stroke",
   delaySeconds: 0,
   rowsScroll: 5,
   rowsTop: 3,
   rowsBottom: 3,
+  displayArea: 1.0,
+  preventSubtitleOverlap: true,
+  maxOnScreen: 0,
+  mergeDuplicates: false,
+  blockScroll: false,
+  blockTop: false,
+  blockBottom: false,
+  blockColor: false,
+  blockedKeywords: [],
   scale: 1.0,
   gap: 4,
   opacity: 100,

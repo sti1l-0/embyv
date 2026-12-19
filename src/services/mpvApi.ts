@@ -33,6 +33,10 @@ export const mpvApi = {
     return invoke<boolean>("mpv_toggle_pause");
   },
 
+  beginWindowDrag(): Promise<void> {
+    return invoke<void>("mpv_begin_window_drag");
+  },
+
   seek(seconds: number, relative = false): Promise<void> {
     return invoke<void>("mpv_seek", { seconds, relative });
   },

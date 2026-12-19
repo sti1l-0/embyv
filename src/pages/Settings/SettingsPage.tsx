@@ -29,15 +29,18 @@ import {
   Palette,
   PanelBottom,
   PanelTop,
+  Plus,
   RefreshCw,
   Repeat,
   RotateCcw,
   ShieldAlert,
   Sparkles,
   Subtitles,
+  Trash2,
   Type,
   Volume2,
   Wrench,
+  X,
 } from "lucide-react";
 import { open as openFileDialog } from "@tauri-apps/plugin-dialog";
 import { openPath, openUrl } from "@tauri-apps/plugin-opener";
@@ -238,6 +241,8 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   const [danmakuApiInput, setDanmakuApiInput] = useState(
     settings.danmaku.apiBaseUrl,
   );
+  const [keywordModalOpen, setKeywordModalOpen] = useState(false);
+  const [newKeywordRule, setNewKeywordRule] = useState("");
   const [dandanAppIdInput, setDandanAppIdInput] = useState(
     settings.danmaku.dandanAppId,
   );
@@ -2065,7 +2070,309 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                     ariaLabel="弹幕速度同步播放倍速"
                   />
                 </SettingsRow>
+
+                <SettingsRow
+                  icon={<PanelTop className="h-[18px] w-[18px]" />}
+                  title="弹幕显示区域"
+                  description="限制弹幕占用的画面纵向比例"
+                >
+                  <div className="flex items-center gap-1.5">
+                    {[
+                      { label: "1/4屏", value: 0.25 },
+                      { label: "半屏", value: 0.5 },
+                      { label: "3/4屏", value: 0.75 },
+                      { label: "全屏", value: 1.0 },
+                    ].map((opt) => {
+                      const active =
+                        Math.abs((settings.danmaku.displayArea ?? 1.0) - opt.value) < 0.05;
+                      return (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          onClick={() => patchDanmaku({ displayArea: opt.value })}
+                          className={cn(
+                            "h-[28px] rounded-full border px-3 text-[12px] font-medium transition",
+                            active
+                              ? "border-white/40 bg-[#F5F7FA] text-[#0E1318]"
+                              : "border-white/[0.12] bg-[#20262E] text-white/75 hover:bg-[#2A313B] hover:text-white",
+                          )}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </SettingsRow>
+
+                <SettingsRow
+                  icon={<PanelBottom className="h-[18px] w-[18px]" />}
+                  title="防挡底部字幕"
+                  description="为底部字幕区域保留安全留白，避免弹幕遮挡字幕"
+                >
+                  <MonochromeSwitch
+                    checked={settings.danmaku.preventSubtitleOverlap ?? true}
+                    onChange={(preventSubtitleOverlap) =>
+                      patchDanmaku({ preventSubtitleOverlap })
+                    }
+                    ariaLabel="防挡底部字幕"
+                  />
+                </SettingsRow>
+
+                <SettingsRow
+                  icon={<Type className="h-[18px] w-[18px]" />}
+                  title="文字描边样式"
+                >
+                  <div className="flex items-center gap-1.5">
+                    {(
+                      [
+                        { label: "标准描边", value: "stroke" },
+                        { label: "粗描边", value: "heavy" },
+                        { label: "投影", value: "shadow" },
+                        { label: "无", value: "none" },
+                      ] as const
+                    ).map((opt) => {
+                      const active =
+                        (settings.danmaku.outlineStyle || "stroke") === opt.value;
+                      return (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          onClick={() => patchDanmaku({ outlineStyle: opt.value })}
+                          className={cn(
+                            "h-[28px] rounded-full border px-3 text-[12px] font-medium transition",
+                            active
+                              ? "border-white/40 bg-[#F5F7FA] text-[#0E1318]"
+                              : "border-white/[0.12] bg-[#20262E] text-white/75 hover:bg-[#2A313B] hover:text-white",
+                          )}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </SettingsRow>
+
+                <SettingsRow
+                  icon={<AlignJustify className="h-[18px] w-[18px]" />}
+                  title="同屏最大弹幕数"
+                  description="设为 0 表示不限制同屏数量"
+                >
+                  <SettingsSlider
+                    value={settings.danmaku.maxOnScreen ?? 0}
+                    min={0}
+                    max={200}
+                    step={10}
+                    formatValue={(v) => (v === 0 ? "不限" : `${v}条`)}
+                    onChange={(maxOnScreen) => patchDanmaku({ maxOnScreen })}
+                  />
+                </SettingsRow>
+
+                <SettingsRow
+                  icon={<Sparkles className="h-[18px] w-[18px]" />}
+                  title="合并短时重复弹幕"
+                  description="2.5 秒内相同内容的弹幕自动合并显示为「文本 ×N」"
+                >
+                  <MonochromeSwitch
+                    checked={Boolean(settings.danmaku.mergeDuplicates)}
+                    onChange={(mergeDuplicates) =>
+                      patchDanmaku({ mergeDuplicates })
+                    }
+                    ariaLabel="合并短时重复弹幕"
+                  />
+                </SettingsRow>
               </SettingsCard>
+
+              {/* Card 2.5: Type & Keyword Blocking */}
+              <SettingsCard>
+                <SettingsRow
+                  icon={<MessageSquareText className="h-[18px] w-[18px]" />}
+                  title="按类型屏蔽弹幕"
+                  description="勾选后将在所有视频中自动屏蔽对应类型的弹幕"
+                >
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {(
+                      [
+                        { key: "blockScroll", label: "滚动" },
+                        { key: "blockTop", label: "顶部" },
+                        { key: "blockBottom", label: "底部" },
+                        { key: "blockColor", label: "彩色" },
+                      ] as const
+                    ).map((item) => {
+                      const active = Boolean(settings.danmaku[item.key]);
+                      return (
+                        <button
+                          key={item.key}
+                          type="button"
+                          onClick={() => patchDanmaku({ [item.key]: !active })}
+                          className={cn(
+                            "h-[28px] rounded-full border px-3 text-[12px] font-medium transition",
+                            active
+                              ? "border-[#FF6B6B]/45 bg-[#FF6B6B]/16 text-[#FF9B9B]"
+                              : "border-white/[0.12] bg-[#20262E] text-white/75 hover:bg-[#2A313B] hover:text-white",
+                          )}
+                        >
+                          {active ? `已屏蔽${item.label}` : item.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </SettingsRow>
+
+                <SettingsRow
+                  icon={<MessageSquareText className="h-[18px] w-[18px]" />}
+                  title="关键词 / 正则屏蔽词"
+                  description="支持普通关键词与 /正则/ 语法，点击右侧按钮打开屏蔽词列表管理"
+                >
+                  <button
+                    type="button"
+                    onClick={() => setKeywordModalOpen(true)}
+                    className="inline-flex h-[34px] items-center gap-2 rounded-full border border-white/[0.14] bg-[#20262E] px-4 text-[12.5px] font-medium text-[#F5F7FA] hover:bg-[#2A313B] transition"
+                  >
+                    <span>管理屏蔽词</span>
+                    <span className="rounded-full bg-white/[0.12] px-2 py-0.5 text-[11px] text-white/85 tabular-nums">
+                      {(settings.danmaku.blockedKeywords ?? []).length} 条
+                    </span>
+                  </button>
+                </SettingsRow>
+              </SettingsCard>
+
+              {keywordModalOpen && (
+                <div
+                  onMouseDown={(e) => {
+                    if (e.target === e.currentTarget) {
+                      setKeywordModalOpen(false);
+                    }
+                  }}
+                  className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 px-4 backdrop-blur-[2px]"
+                >
+                  <div className="w-[460px] max-w-full rounded-[20px] border border-white/[0.12] bg-[#161B22] p-6 text-[#F5F7FA] shadow-[0_24px_64px_rgba(0,0,0,0.7)]">
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2.5">
+                        <h3 className="text-[16px] font-bold">弹幕屏蔽词管理</h3>
+                        <span className="rounded-full bg-white/[0.10] px-2 py-0.5 text-[11px] font-medium text-white/75 tabular-nums">
+                          共 {(settings.danmaku.blockedKeywords ?? []).length} 条
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setKeywordModalOpen(false)}
+                        aria-label="关闭屏蔽词管理"
+                        className="flex h-8 w-8 items-center justify-center rounded-full border border-white/[0.12] bg-[#22272E] text-white/75 hover:bg-[#2C333C] hover:text-white transition"
+                      >
+                        <X className="h-4 w-4" />
+                      </button>
+                    </div>
+
+                    <div className="mt-4 flex items-center gap-2">
+                      <input
+                        type="text"
+                        autoFocus
+                        value={newKeywordRule}
+                        onChange={(e) => setNewKeywordRule(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") {
+                            e.preventDefault();
+                            const trimmed = newKeywordRule.trim();
+                            if (!trimmed) return;
+                            const existing = settings.danmaku.blockedKeywords ?? [];
+                            if (!existing.includes(trimmed)) {
+                              patchDanmaku({ blockedKeywords: [...existing, trimmed] });
+                            }
+                            setNewKeywordRule("");
+                          }
+                        }}
+                        placeholder="输入关键词，或 /正则/（例如 /剧透|刷屏/）"
+                        className="h-[38px] flex-1 rounded-full border border-white/[0.12] bg-[#22272E] px-4 text-[13px] text-[#F5F7FA] placeholder:text-white/40 outline-none focus:border-white/45 transition"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const trimmed = newKeywordRule.trim();
+                          if (!trimmed) return;
+                          const existing = settings.danmaku.blockedKeywords ?? [];
+                          if (!existing.includes(trimmed)) {
+                            patchDanmaku({ blockedKeywords: [...existing, trimmed] });
+                          }
+                          setNewKeywordRule("");
+                        }}
+                        className="inline-flex h-[38px] shrink-0 items-center gap-1 rounded-full bg-[#F5F7FA] px-4 text-[13px] font-semibold text-[#0E1318] hover:bg-white transition"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                        <span>添加</span>
+                      </button>
+                    </div>
+
+                    <div className="mt-3.5 max-h-[300px] divide-y divide-white/[0.06] overflow-y-auto rounded-[14px] border border-white/[0.08] bg-[#10141A]">
+                      {(settings.danmaku.blockedKeywords ?? []).length === 0 ? (
+                        <div className="py-10 text-center text-[12.5px] text-white/45">
+                          暂无屏蔽词，在上方输入关键词或 /正则/ 后点击添加
+                        </div>
+                      ) : (
+                        (settings.danmaku.blockedKeywords ?? []).map((rule, idx) => {
+                          const isRegex =
+                            rule.length >= 2 &&
+                            rule.startsWith("/") &&
+                            rule.lastIndexOf("/") > 0;
+                          return (
+                            <div
+                              key={`${rule}-${idx}`}
+                              className="flex items-center justify-between gap-3 px-3.5 py-2.5 text-[13px] hover:bg-white/[0.04] transition"
+                            >
+                              <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                                <span className="w-5 shrink-0 text-right text-[11px] text-white/35 tabular-nums">
+                                  {idx + 1}
+                                </span>
+                                {isRegex && (
+                                  <span className="shrink-0 rounded-full border border-[#00AEEC]/35 bg-[#00AEEC]/15 px-1.5 py-0.5 text-[10px] font-medium text-[#63D2FF]">
+                                    正则
+                                  </span>
+                                )}
+                                <span className="truncate text-white/90">{rule}</span>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const next = (
+                                    settings.danmaku.blockedKeywords ?? []
+                                  ).filter((item) => item !== rule);
+                                  patchDanmaku({ blockedKeywords: next });
+                                }}
+                                aria-label={`删除屏蔽词 ${rule}`}
+                                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-white/45 hover:bg-[#FF5A5F]/15 hover:text-[#FF7A7E] transition"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                          );
+                        })
+                      )}
+                    </div>
+
+                    <div className="mt-4 flex items-center justify-between">
+                      {(settings.danmaku.blockedKeywords ?? []).length > 0 ? (
+                        <button
+                          type="button"
+                          onClick={() => patchDanmaku({ blockedKeywords: [] })}
+                          className="inline-flex h-[34px] items-center gap-1.5 rounded-full border border-[#FF5A5F]/30 bg-[#FF5A5F]/12 px-3.5 text-[12px] font-medium text-[#FF8A8E] hover:bg-[#FF5A5F]/20 transition"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          <span>清空全部</span>
+                        </button>
+                      ) : (
+                        <div />
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={() => setKeywordModalOpen(false)}
+                        className="h-[34px] rounded-full bg-[#F5F7FA] px-5 text-[13px] font-semibold text-[#0E1318] hover:bg-white transition"
+                      >
+                        完成
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
 
               {/* Card 3: Multi-Source Provider Info + Optional DandanPlay / danmu_api Credentials */}
               <SettingsCard>
@@ -2192,7 +2499,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                         Embyv
                       </span>
                       <span className="rounded-full border border-[#34D399]/30 bg-[#34D399]/15 px-2.5 py-0.5 font-mono text-[12px] font-semibold text-[#6EE7B7]">
-                        v0.2.1
+                        v0.2.2
                       </span>
                     </div>
                     <p className="mt-1.5 text-[13px] text-white/68">
@@ -2203,7 +2510,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
 
                 <ActionCapsuleButton
                   onClick={() =>
-                    showNotice("当前 Embyv 已是最新版本 v0.2.1")
+                    showNotice("当前 Embyv 已是最新版本 v0.2.2")
                   }
                 >
                   检查更新
