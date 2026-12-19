@@ -2499,7 +2499,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                         Embyv
                       </span>
                       <span className="rounded-full border border-[#34D399]/30 bg-[#34D399]/15 px-2.5 py-0.5 font-mono text-[12px] font-semibold text-[#6EE7B7]">
-                        v0.2.2
+                        v0.2.3
                       </span>
                     </div>
                     <p className="mt-1.5 text-[13px] text-white/68">
@@ -2510,7 +2510,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
 
                 <ActionCapsuleButton
                   onClick={() =>
-                    showNotice("当前 Embyv 已是最新版本 v0.2.2")
+                    showNotice("当前 Embyv 已是最新版本 v0.2.3")
                   }
                 >
                   检查更新

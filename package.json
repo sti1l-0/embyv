@@ -1,7 +1,7 @@
 {
   "name": "embyv",
   "private": true,
-  "version": "0.2.2",
+  "version": "0.2.3",
   "description": "Embyv — Dark-theme Emby + mpv Desktop Media Client (Tauri v2 + React + TypeScript)",
   "type": "module",
   "scripts": {

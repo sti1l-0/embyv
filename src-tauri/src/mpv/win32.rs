@@ -72,6 +72,7 @@ extern "system" {
         pvattribute: *const core::ffi::c_void,
         cbattribute: u32,
     ) -> i32;
+    fn DwmFlush() -> i32;
 }
 
 #[cfg(target_os = "windows")]
@@ -473,10 +474,11 @@ pub fn sync_mpv_bounds_to_osd(osd_hwnd: isize, mpv_hwnd: isize) {
     }
 }
 
-/// Custom 120Hz `GetCursorPos` + `SetWindowPos` window drag for `player-osd` + live `mpv_hwnd`.
-/// Completely bypasses Windows 11's laggy `SC_MOVE` modal loop (`data-tauri-drag-region`),
-/// moving both `mpv_hwnd` (async) and `osd_hwnd` together at a clean 120Hz pace so the live
-/// video stays visible without any opaque placeholder box.
+/// Custom VSync-locked (`DwmFlush`) `GetCursorPos` + `SetWindowPos` window drag for
+/// `player-osd` + live `mpv_hwnd` running on a dedicated OS thread.
+/// Completely bypasses Windows 11's laggy `SC_MOVE` modal loop (`data-tauri-drag-region`)
+/// AND avoids Windows's 15.6ms default timer granularity by locking 1:1 to the monitor's
+/// native DWM compositor VSync (60Hz / 120Hz / 144Hz / 165Hz / 240Hz+).
 #[cfg(target_os = "windows")]
 pub fn start_osd_custom_drag(app: AppHandle) {
     if OSD_CUSTOM_DRAG_ACTIVE.swap(true, Ordering::SeqCst) {
@@ -512,7 +514,15 @@ pub fn start_osd_custom_drag(app: AppHandle) {
 
     OSD_IN_SIZEMOVE.store(true, Ordering::SeqCst);
 
-    tauri::async_runtime::spawn(async move {
+    std::thread::spawn(move || {
+        // Elevate drag thread priority so DwmFlush wakeups are never delayed by background work
+        use windows_sys::Win32::System::Threading::{
+            GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_HIGHEST,
+        };
+        unsafe {
+            let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
+        }
+
         let _ = app.emit_to(PLAYER_OSD_WINDOW_LABEL, "mpv://drag-state", true);
 
         let mpv_hwnd = app
@@ -520,7 +530,7 @@ pub fn start_osd_custom_drag(app: AppHandle) {
             .map(|s| s.mpv.active_mpv_hwnd_val())
             .unwrap_or(0);
 
-        // Smooth 120Hz (8ms) GetCursorPos -> SetWindowPos loop moving both mpv and osd together
+        // Lock 1:1 to DWM compositor VSync (`DwmFlush`) -> matches exact monitor refresh rate
         let mut last_x = orig_x;
         let mut last_y = orig_y;
         loop {
@@ -563,7 +573,11 @@ pub fn start_osd_custom_drag(app: AppHandle) {
                     last_y = next_y;
                 }
             }
-            tokio::time::sleep(Duration::from_millis(8)).await;
+            // Wait for the exact next DWM compositor VSync; fall back to 4ms sleep if DWM is unavailable
+            let hr = unsafe { DwmFlush() };
+            if hr < 0 {
+                std::thread::sleep(Duration::from_millis(4));
+            }
         }
 
         // Mouse released: one final exact alignment to guarantee zero residual offset

@@ -1202,6 +1202,10 @@ export const PlayerOsdView: React.FC<PlayerOsdViewProps> = ({
           setOpenPopup(null);
           return;
         }
+        if (fullscreen) {
+          handleToggleFullscreen();
+          return;
+        }
         void handleExitPlayer();
         return;
       }
@@ -1407,6 +1411,7 @@ export const PlayerOsdView: React.FC<PlayerOsdViewProps> = ({
       window.removeEventListener("keyup", onKeyUp, true);
     };
   }, [
+    fullscreen,
     handleExitPlayer,
     handlePlaylistNext,
     handlePlaylistPrev,
