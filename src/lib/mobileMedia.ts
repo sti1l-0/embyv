@@ -24,6 +24,9 @@ export function buildMobilePlayableUrl(rawUrl: string): string {
     }
     if (/\/Videos\/[^/]+\/original\.[^/]+$/i.test(pathname)) {
       parsed.pathname = pathname.replace(/\/original\.[^/]+$/i, "/master.m3u8");
+      // Always start HLS timeline at 00:00 so `<video>.currentTime` stays 1:1 aligned with original subtitle timestamps.
+      parsed.searchParams.delete("StartTimeTicks");
+      parsed.searchParams.delete("startTimeTicks");
       if (!parsed.searchParams.has("VideoCodec")) {
         parsed.searchParams.set("VideoCodec", "h264,hevc");
       }
@@ -55,7 +58,14 @@ export function collectMobileSubtitles(
   mediaSourceId: string,
 ): ExternalSubtitleTrack[] {
   const seen = new Set<number>();
-  const merged: ExternalSubtitleTrack[] = [...info.externalSubtitles];
+  const merged: ExternalSubtitleTrack[] = info.externalSubtitles.map((sub) => {
+    const isAss = Boolean(sub.codec && /^(ass|ssa)$/i.test(sub.codec));
+    const fixedUrl =
+      isAss && /\/Stream\.vtt(\?|$)/i.test(sub.url)
+        ? sub.url.replace(/\/Stream\.vtt(\?|$)/i, "/Stream.ass$1")
+        : sub.url;
+    return fixedUrl !== sub.url ? { ...sub, url: fixedUrl } : sub;
+  });
   merged.forEach((s) => seen.add(s.streamIndex));
 
   try {

@@ -37,7 +37,9 @@ import {
 } from "@/lib/mediaSegments";
 import {
   getActiveSubtitleCues,
+  getAssAnchorTranslate,
   parseSubtitleText,
+  resolveCuePosition,
   type SubtitleCue,
 } from "@/lib/mobileSubtitles";
 import { PlayerDanmakuCanvas } from "./PlayerDanmakuCanvas";
@@ -49,7 +51,7 @@ interface MobileVideoPlayerProps {
   onExit: () => void;
 }
 
-const SPEED_OPTIONS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3];
+const SPEED_OPTIONS = [0.5, 0.75, 1, 1.25, 1.5, 2];
 const FIT_MODE_LABELS: Record<MobileFitMode, string> = {
   contain: "适应",
   cover: "填充",
@@ -84,7 +86,8 @@ export const MobileVideoPlayer: React.FC<MobileVideoPlayerProps> = ({
   const { settings } = useAppStore();
   const seekForwardSeconds = settings.player.seekForwardSeconds || 10;
   const seekBackwardSeconds = settings.player.seekBackwardSeconds || 10;
-  const longPressSpeed = settings.player.longPressSpeed || 2.5;
+  // iOS/iPadOS AVPlayer drops frames above 2.0x on HLS; cap mobile playback speed at 2.0x for smooth playback
+  const longPressSpeed = Math.min(2.0, settings.player.longPressSpeed || 2.0);
   const watchedThresholdPercent = settings.player.watchedThresholdPercent || 80;
   const skipIntroMode = settings.player.skipIntroMode ?? "prompt";
   const skipOutroMode = settings.player.skipOutroMode ?? "prompt";
@@ -131,9 +134,14 @@ export const MobileVideoPlayer: React.FC<MobileVideoPlayerProps> = ({
   const [isSeeking, setIsSeeking] = useState(false);
   const [muted, setMuted] = useState(false);
   const [currentTime, setCurrentTime] = useState(session.startPositionSec || 0);
+  const [subtitleTime, setSubtitleTime] = useState(session.startPositionSec || 0);
   const [scrubPreviewTime, setScrubPreviewTime] = useState<number | null>(null);
   const [duration, setDuration] = useState(session.durationSec || 0);
   const [videoSize, setVideoSize] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
+  const [viewportSize, setViewportSize] = useState<{ w: number; h: number }>(() => ({
+    w: typeof window !== "undefined" ? window.innerWidth : 1024,
+    h: typeof window !== "undefined" ? window.innerHeight : 768,
+  }));
   const [speed, setSpeed] = useState(1);
   const [volume, setVolume] = useState(1);
   const [brightness, setBrightness] = useState(1);
@@ -173,6 +181,58 @@ export const MobileVideoPlayer: React.FC<MobileVideoPlayerProps> = ({
   useEffect(() => {
     mutedRef.current = muted;
   }, [muted]);
+
+  // Track viewport resize / orientation change so ASS subtitle coordinates stay locked to the video frame
+  useEffect(() => {
+    const onResize = () => {
+      setViewportSize({ w: window.innerWidth, h: window.innerHeight });
+    };
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
+
+  // High-precision subtitle clock (60ms polling directly from `video.currentTime`) to prevent
+  // subtitle drift after HLS seeks / skip-intro jumps (since `onTimeUpdate` fires only ~2-4Hz on iOS).
+  useEffect(() => {
+    if (subtitleCues.length === 0) return;
+    let lastSynced = -1;
+    const timer = window.setInterval(() => {
+      const v = videoRef.current;
+      if (!v || isScrubbingRef.current || v.seeking) return;
+      const t = v.currentTime;
+      if (Math.abs(t - lastSynced) >= 0.04) {
+        lastSynced = t;
+        setSubtitleTime(t);
+      }
+    }, 60);
+    return () => window.clearInterval(timer);
+  }, [subtitleCues.length]);
+
+  // Compute exact rendered video rectangle inside the viewport (accounting for letterbox/pillarbox black bars)
+  const videoRect = useMemo(() => {
+    const vw = viewportSize.w || 1;
+    const vh = viewportSize.h || 1;
+    if (fitMode === "fill" || videoSize.w <= 0 || videoSize.h <= 0) {
+      return { left: 0, top: 0, width: vw, height: vh };
+    }
+    const videoAspect = videoSize.w / videoSize.h;
+    const viewAspect = vw / vh;
+    if (fitMode === "contain") {
+      if (viewAspect > videoAspect) {
+        const width = vh * videoAspect;
+        return { left: (vw - width) / 2, top: 0, width, height: vh };
+      }
+      const height = vw / videoAspect;
+      return { left: 0, top: (vh - height) / 2, width: vw, height };
+    }
+    // `cover`: video fills viewport and overflows one axis
+    if (viewAspect > videoAspect) {
+      const height = vw / videoAspect;
+      return { left: 0, top: (vh - height) / 2, width: vw, height };
+    }
+    const width = vh * videoAspect;
+    return { left: (vw - width) / 2, top: 0, width, height: vh };
+  }, [fitMode, videoSize.h, videoSize.w, viewportSize.h, viewportSize.w]);
 
   const effectiveDanmakuSettings = useMemo(
     () => ({
@@ -320,6 +380,7 @@ export const MobileVideoPlayer: React.FC<MobileVideoPlayerProps> = ({
       if (!v) return;
       const maxDur = Number.isFinite(v.duration) ? v.duration : duration;
       const next = Math.max(0, Math.min(maxDur || 0, v.currentTime + delta));
+      setIsSeeking(true);
       v.currentTime = next;
       setCurrentTime(next);
       showHud(`${delta >= 0 ? "+" : ""}${delta}s · ${formatTime(next)}`);
@@ -578,6 +639,7 @@ export const MobileVideoPlayer: React.FC<MobileVideoPlayerProps> = ({
           ? Math.min(seg.endSeconds, Math.max(0, safeDur - 0.5))
           : seg.endSeconds;
       if (v) {
+        setIsSeeking(true);
         v.currentTime = targetSec;
       }
       setCurrentTime(targetSec);
@@ -856,6 +918,7 @@ export const MobileVideoPlayer: React.FC<MobileVideoPlayerProps> = ({
     }
 
     if (g.mode === "seek" && videoRef.current) {
+      setIsSeeking(true);
       videoRef.current.currentTime = g.seekTarget;
       setCurrentTime(g.seekTarget);
       setScrubPreviewTime(null);
@@ -977,12 +1040,16 @@ export const MobileVideoPlayer: React.FC<MobileVideoPlayerProps> = ({
         onWaiting={() => setBuffering(true)}
         onSeeking={() => setIsSeeking(true)}
         onSeeked={(e) => {
+          const actual = e.currentTarget.currentTime;
           setIsSeeking(false);
-          setCurrentTime(e.currentTarget.currentTime);
+          setCurrentTime(actual);
+          setSubtitleTime(actual);
         }}
         onTimeUpdate={(e) => {
-          if (!isScrubbingRef.current) {
-            setCurrentTime(e.currentTarget.currentTime);
+          if (!isScrubbingRef.current && !e.currentTarget.seeking) {
+            const actual = e.currentTarget.currentTime;
+            setCurrentTime(actual);
+            setSubtitleTime(actual);
           }
         }}
         onPlay={() => setPaused(false)}
@@ -1014,26 +1081,47 @@ export const MobileVideoPlayer: React.FC<MobileVideoPlayerProps> = ({
         playbackSpeed={longPressActive ? longPressSpeed : speed}
       />
 
-      {/* Styled ASS / VTT / SRT Subtitle Overlay (honors ASS styles & `settings.subtitle` fallbacks) */}
-      {(() => {
-        const activeCues = getActiveSubtitleCues(subtitleCues, currentTime);
+      {/* Styled ASS / VTT / SRT Subtitle Overlay locked to the exact rendered video frame */}
+      {!isSeeking && scrubPreviewTime === null && (() => {
+        const activeCues = getActiveSubtitleCues(subtitleCues, subtitleTime);
         if (activeCues.length === 0) return null;
-        const vh = typeof window !== "undefined" ? window.innerHeight : 768;
         const subSettings = settings.subtitle;
         const defaultColor = argbHexToCss(subSettings.primaryColor, "#FFFFFF");
         const defaultOutlineColor = argbHexToCss(subSettings.outlineColor, "rgba(0,0,0,0.92)");
         const defaultScale = subSettings.scale || 1;
         const defaultFontRatio = Math.max(0.028, Math.min(0.068, (subSettings.fontSize / 55) * 0.044));
-        const bottomCues = activeCues.filter((c) => c.style.posXRatio == null && c.style.alignment <= 3);
-        const middleCues = activeCues.filter((c) => c.style.posXRatio == null && c.style.alignment >= 4 && c.style.alignment <= 6);
-        const topCues = activeCues.filter((c) => c.style.posXRatio == null && c.style.alignment >= 7);
-        const posCues = activeCues.filter((c) => c.style.posXRatio != null);
 
-        const renderCueSpan = (cue: SubtitleCue, key: string) => {
+        const positionedCues: { cue: SubtitleCue; xRatio: number; yRatio: number }[] = [];
+        const bottomCues: SubtitleCue[] = [];
+        const middleCues: SubtitleCue[] = [];
+        const topCues: SubtitleCue[] = [];
+
+        for (const cue of activeCues) {
+          const pos = resolveCuePosition(cue, subtitleTime);
+          if (pos) {
+            positionedCues.push({ cue, xRatio: pos.xRatio, yRatio: pos.yRatio });
+          } else if (cue.style.alignment >= 7) {
+            topCues.push(cue);
+          } else if (cue.style.alignment >= 4) {
+            middleCues.push(cue);
+          } else {
+            bottomCues.push(cue);
+          }
+        }
+
+        const renderCueSpan = (cue: SubtitleCue, key: string, positioned = false) => {
           const s = cue.style;
+          const isAss = Boolean(s.isAss);
           const fontPx = Math.max(
-            14,
-            Math.min(42, Math.round(vh * (s.fontSizeRatio ?? defaultFontRatio) * defaultScale)),
+            12,
+            Math.min(
+              56,
+              Math.round(
+                videoRect.height *
+                  (s.fontSizeRatio ?? defaultFontRatio) *
+                  (isAss ? 1 : defaultScale),
+              ),
+            ),
           );
           const outlineColor = s.outlineColor || defaultOutlineColor;
           const o = s.outlinePx ?? Math.max(1, Math.min(4, subSettings.outlineSize || 2));
@@ -1043,12 +1131,30 @@ export const MobileVideoPlayer: React.FC<MobileVideoPlayerProps> = ({
               : s.alignment === 3 || s.alignment === 6 || s.alignment === 9
                 ? "right"
                 : "center";
+          const marginStyle: React.CSSProperties = !positioned
+            ? {
+                marginLeft: s.marginLRatio ? `${s.marginLRatio * 100}%` : undefined,
+                marginRight: s.marginRRatio ? `${s.marginRRatio * 100}%` : undefined,
+                marginBottom:
+                  s.alignment <= 3 && s.marginVRatio && s.marginVRatio > 0.08
+                    ? `${Math.min(75, s.marginVRatio * 100)}%`
+                    : undefined,
+                marginTop:
+                  s.alignment >= 7 && s.marginVRatio && s.marginVRatio > 0.08
+                    ? `${Math.min(75, s.marginVRatio * 100)}%`
+                    : undefined,
+              }
+            : {};
           return (
             <div
               key={key}
               data-no-i18n="true"
-              className="max-w-[92vw] whitespace-pre-line leading-snug"
+              className={cn(
+                "leading-snug whitespace-pre-line",
+                positioned ? "whitespace-pre" : "max-w-[94%]",
+              )}
               style={{
+                ...marginStyle,
                 color: s.color || defaultColor,
                 fontFamily: s.fontFamily
                   ? `"${s.fontFamily}", -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif`
@@ -1057,7 +1163,10 @@ export const MobileVideoPlayer: React.FC<MobileVideoPlayerProps> = ({
                 fontWeight: (s.bold ?? subSettings.bold) ? 700 : 600,
                 fontStyle: s.italic ? "italic" : "normal",
                 textAlign,
-                textShadow: `${-o}px ${-o}px 0 ${outlineColor}, ${o}px ${-o}px 0 ${outlineColor}, ${-o}px ${o}px 0 ${outlineColor}, ${o}px ${o}px 0 ${outlineColor}, 0 2px 6px rgba(0,0,0,0.85)`,
+                textShadow:
+                  o > 0
+                    ? `${-o}px ${-o}px 0 ${outlineColor}, ${o}px ${-o}px 0 ${outlineColor}, ${-o}px ${o}px 0 ${outlineColor}, ${o}px ${o}px 0 ${outlineColor}, 0 2px 5px rgba(0,0,0,0.8)`
+                    : "0 1px 3px rgba(0,0,0,0.7)",
               }}
             >
               {cue.text}
@@ -1066,35 +1175,54 @@ export const MobileVideoPlayer: React.FC<MobileVideoPlayerProps> = ({
         };
 
         return (
-          <>
+          <div
+            data-no-i18n="true"
+            className="pointer-events-none fixed z-[18] overflow-hidden"
+            style={{
+              left: `${videoRect.left}px`,
+              top: `${videoRect.top}px`,
+              width: `${videoRect.width}px`,
+              height: `${videoRect.height}px`,
+              transform:
+                Math.abs(scale - 1) > 0.01 || Math.abs(rotation) > 0.5
+                  ? `scale(${scale}) rotate(${rotation}deg)`
+                  : undefined,
+            }}
+          >
             {topCues.length > 0 && (
-              <div className="pointer-events-none fixed inset-x-6 top-[calc(2.5rem+env(safe-area-inset-top))] z-[18] flex flex-col items-center gap-1">
+              <div className="absolute inset-x-3 top-[4%] flex flex-col items-center gap-0.5">
                 {topCues.map((c, idx) => renderCueSpan(c, `top-${idx}`))}
               </div>
             )}
             {middleCues.length > 0 && (
-              <div className="pointer-events-none fixed inset-x-6 top-1/2 z-[18] flex -translate-y-1/2 flex-col items-center gap-1">
+              <div className="absolute inset-x-3 top-1/2 flex -translate-y-1/2 flex-col items-center gap-0.5">
                 {middleCues.map((c, idx) => renderCueSpan(c, `mid-${idx}`))}
               </div>
             )}
             {bottomCues.length > 0 && (
-              <div className="pointer-events-none fixed inset-x-6 bottom-[calc(4.2rem+env(safe-area-inset-bottom))] z-[18] flex flex-col items-center gap-1">
+              <div className="absolute inset-x-3 bottom-[4%] flex flex-col items-center gap-0.5">
                 {bottomCues.map((c, idx) => renderCueSpan(c, `bot-${idx}`))}
               </div>
             )}
-            {posCues.map((c, idx) => (
-              <div
-                key={`pos-${idx}`}
-                className="pointer-events-none fixed z-[18] -translate-x-1/2 -translate-y-1/2"
-                style={{
-                  left: `${(c.style.posXRatio ?? 0.5) * 100}%`,
-                  top: `${(c.style.posYRatio ?? 0.85) * 100}%`,
-                }}
-              >
-                {renderCueSpan(c, `pos-inner-${idx}`)}
-              </div>
-            ))}
-          </>
+            {positionedCues.map(({ cue, xRatio, yRatio }, idx) => {
+              const anchor = getAssAnchorTranslate(cue.style.alignment);
+              const rot = cue.style.rotateZDeg ? ` rotate(${-cue.style.rotateZDeg}deg)` : "";
+              return (
+                <div
+                  key={`pos-${idx}`}
+                  className="absolute"
+                  style={{
+                    left: `${xRatio * 100}%`,
+                    top: `${yRatio * 100}%`,
+                    transform: `${anchor}${rot}`,
+                    transformOrigin: "center center",
+                  }}
+                >
+                  {renderCueSpan(cue, `pos-inner-${idx}`, true)}
+                </div>
+              );
+            })}
+          </div>
         );
       })()}
 
@@ -1355,7 +1483,10 @@ export const MobileVideoPlayer: React.FC<MobileVideoPlayerProps> = ({
                 const next = Number(e.currentTarget.value);
                 setScrubPreviewTime(null);
                 setCurrentTime(next);
-                if (videoRef.current) videoRef.current.currentTime = next;
+                if (videoRef.current) {
+                  setIsSeeking(true);
+                  videoRef.current.currentTime = next;
+                }
                 isScrubbingRef.current = false;
                 resetOsdTimer();
               }}
@@ -1364,7 +1495,10 @@ export const MobileVideoPlayer: React.FC<MobileVideoPlayerProps> = ({
                 const next = Number(e.currentTarget.value);
                 setScrubPreviewTime(null);
                 setCurrentTime(next);
-                if (videoRef.current) videoRef.current.currentTime = next;
+                if (videoRef.current) {
+                  setIsSeeking(true);
+                  videoRef.current.currentTime = next;
+                }
                 isScrubbingRef.current = false;
                 resetOsdTimer();
               }}

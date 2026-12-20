@@ -1080,14 +1080,18 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                   title="倍速播放速率"
                   description={
                     isMobile
-                      ? "长按播放画面时的临时加速倍速速率"
+                      ? "长按播放画面时的临时加速倍速速率（移动端最高支持 2.0x 流畅播放）"
                       : "长按倍速键时的临时加速倍速速率"
                   }
                 >
                   <SettingsSlider
-                    value={settings.player.longPressSpeed}
+                    value={
+                      isMobile
+                        ? Math.min(2.0, settings.player.longPressSpeed)
+                        : settings.player.longPressSpeed
+                    }
                     min={1.5}
-                    max={4.0}
+                    max={isMobile ? 2.0 : 4.0}
                     step={0.5}
                     formatValue={(v) => `${v.toFixed(1)}x`}
                     onChange={(longPressSpeed) =>
