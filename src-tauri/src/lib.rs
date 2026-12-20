@@ -22,11 +22,42 @@ use crate::{
     system::SystemState,
 };
 
+#[tauri::command]
+fn mobile_get_brightness(
+    state: tauri::State<'_, tauri_plugin_mobile_media::MobileMedia<tauri::Wry>>,
+) -> Result<f32, String> {
+    state.get_brightness()
+}
+
+#[tauri::command]
+fn mobile_set_brightness(
+    state: tauri::State<'_, tauri_plugin_mobile_media::MobileMedia<tauri::Wry>>,
+    value: f32,
+) -> Result<f32, String> {
+    state.set_brightness(value)
+}
+
+#[tauri::command]
+fn mobile_get_volume(
+    state: tauri::State<'_, tauri_plugin_mobile_media::MobileMedia<tauri::Wry>>,
+) -> Result<f32, String> {
+    state.get_volume()
+}
+
+#[tauri::command]
+fn mobile_set_volume(
+    state: tauri::State<'_, tauri_plugin_mobile_media::MobileMedia<tauri::Wry>>,
+    value: f32,
+) -> Result<f32, String> {
+    state.set_volume(value)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let builder = tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_mobile_media::init())
         .setup(|app| {
             let app_data_dir = app
                 .path()
@@ -138,6 +169,11 @@ pub fn run() {
             system::commands::system_hide_to_tray,
             system::commands::system_restore_from_tray,
             system::commands::system_quit_app,
+            // Mobile native hardware brightness & volume commands (4)
+            mobile_get_brightness,
+            mobile_set_brightness,
+            mobile_get_volume,
+            mobile_set_volume,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Emby Media Client application");

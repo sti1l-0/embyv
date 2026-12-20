@@ -19,9 +19,10 @@ import {
   X,
 } from "lucide-react";
 import { danmakuApi, embyApi } from "@/services";
+import { mobileMediaApi } from "@/services/mobileMediaApi";
 import type { MobilePlayerSession } from "@/lib/mobilePlayerBus";
 import {
-  getActiveSubtitleLines,
+  getActiveSubtitleCues,
   parseSubtitleText,
   type SubtitleCue,
 } from "@/lib/mobileSubtitles";
@@ -121,6 +122,41 @@ export const MobileVideoPlayer: React.FC<MobileVideoPlayerProps> = ({
   const longPressTimerRef = useRef<number | null>(null);
   const savedSpeedRef = useRef<number>(1);
   const initialSeekDoneRef = useRef<boolean>(false);
+  const lastHwUpdateRef = useRef<number>(0);
+
+  // Fetch initial real hardware brightness & volume on mount
+  useEffect(() => {
+    void mobileMediaApi
+      .getBrightness()
+      .then((val) => {
+        if (Number.isFinite(val) && val > 0) setBrightness(val);
+      })
+      .catch(() => undefined);
+    void mobileMediaApi
+      .getVolume()
+      .then((val) => {
+        if (Number.isFinite(val) && val >= 0) setVolume(val);
+      })
+      .catch(() => undefined);
+  }, []);
+
+  // Prevent iOS WKWebView long-press text selection magnifier (loupe) and caret
+  // by intercepting touchstart with `{ passive: false }` outside interactive OSD controls.
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const onNativeTouchStart = (e: TouchEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && target.closest("[data-osd-interactive='true']")) {
+        return;
+      }
+      e.preventDefault();
+    };
+    el.addEventListener("touchstart", onNativeTouchStart, { passive: false });
+    return () => {
+      el.removeEventListener("touchstart", onNativeTouchStart);
+    };
+  }, []);
 
   const gestureRef = useRef<{
     mode: "none" | "seek" | "brightness" | "volume" | "pinch";
@@ -620,15 +656,25 @@ export const MobileVideoPlayer: React.FC<MobileVideoPlayerProps> = ({
       );
     } else if (g.mode === "brightness") {
       const delta = -dy / (height * 0.65);
-      const nextB = Math.max(0.25, Math.min(1, g.startBrightness + delta));
+      const nextB = Math.max(0.05, Math.min(1, g.startBrightness + delta));
       setBrightness(nextB);
-      showHud(`亮度 ${Math.round(nextB * 100)}%`, 800);
+      showHud(`系统亮度 ${Math.round(nextB * 100)}%`, 800);
+      const now = Date.now();
+      if (now - lastHwUpdateRef.current > 35) {
+        lastHwUpdateRef.current = now;
+        void mobileMediaApi.setBrightness(nextB).catch(() => undefined);
+      }
     } else if (g.mode === "volume") {
       const delta = -dy / (height * 0.65);
       const nextV = Math.max(0, Math.min(1, g.startVolume + delta));
       setVolume(nextV);
       if (videoRef.current) videoRef.current.volume = nextV;
-      showHud(`音量 ${Math.round(nextV * 100)}%`, 800);
+      showHud(`系统音量 ${Math.round(nextV * 100)}%`, 800);
+      const now = Date.now();
+      if (now - lastHwUpdateRef.current > 35) {
+        lastHwUpdateRef.current = now;
+        void mobileMediaApi.setVolume(nextV).catch(() => undefined);
+      }
     }
   };
 
@@ -731,38 +777,84 @@ export const MobileVideoPlayer: React.FC<MobileVideoPlayerProps> = ({
         }}
       />
 
-      {/* Software Brightness Dim Layer */}
-      {brightness < 1 && (
-        <div
-          className="pointer-events-none fixed inset-0 z-10 bg-black"
-          style={{ opacity: Math.max(0, 1 - brightness) }}
-        />
-      )}
-
       {/* Canvas Danmaku Layer */}
       <canvas
         ref={danmakuCanvasRef}
         className="pointer-events-none fixed inset-0 z-[15] h-full w-full"
       />
 
-      {/* Active Subtitle Overlay */}
+      {/* Styled ASS / VTT / SRT Subtitle Overlay */}
       {(() => {
-        const activeLines = getActiveSubtitleLines(subtitleCues, currentTime);
-        if (activeLines.length === 0) return null;
+        const activeCues = getActiveSubtitleCues(subtitleCues, currentTime);
+        if (activeCues.length === 0) return null;
+        const vh = typeof window !== "undefined" ? window.innerHeight : 768;
+        const bottomCues = activeCues.filter((c) => c.style.posXRatio == null && c.style.alignment <= 3);
+        const middleCues = activeCues.filter((c) => c.style.posXRatio == null && c.style.alignment >= 4 && c.style.alignment <= 6);
+        const topCues = activeCues.filter((c) => c.style.posXRatio == null && c.style.alignment >= 7);
+        const posCues = activeCues.filter((c) => c.style.posXRatio != null);
+
+        const renderCueSpan = (cue: SubtitleCue, key: string) => {
+          const s = cue.style;
+          const fontPx = Math.max(15, Math.min(38, Math.round(vh * (s.fontSizeRatio ?? 0.044))));
+          const outlineColor = s.outlineColor || "rgba(0,0,0,0.92)";
+          const o = s.outlinePx ?? 2;
+          const textAlign: React.CSSProperties["textAlign"] =
+            s.alignment === 1 || s.alignment === 4 || s.alignment === 7
+              ? "left"
+              : s.alignment === 3 || s.alignment === 6 || s.alignment === 9
+                ? "right"
+                : "center";
+          return (
+            <div
+              key={key}
+              className="max-w-[92vw] whitespace-pre-line leading-snug"
+              style={{
+                color: s.color || "#FFFFFF",
+                fontFamily: s.fontFamily
+                  ? `"${s.fontFamily}", -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif`
+                  : '-apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif',
+                fontSize: `${fontPx}px`,
+                fontWeight: s.bold ? 700 : 600,
+                fontStyle: s.italic ? "italic" : "normal",
+                textAlign,
+                textShadow: `${-o}px ${-o}px 0 ${outlineColor}, ${o}px ${-o}px 0 ${outlineColor}, ${-o}px ${o}px 0 ${outlineColor}, ${o}px ${o}px 0 ${outlineColor}, 0 2px 6px rgba(0,0,0,0.85)`,
+              }}
+            >
+              {cue.text}
+            </div>
+          );
+        };
+
         return (
-          <div className="pointer-events-none fixed inset-x-6 bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-[18] flex flex-col items-center gap-1 text-center">
-            {activeLines.map((line, idx) => (
+          <>
+            {topCues.length > 0 && (
+              <div className="pointer-events-none fixed inset-x-6 top-[calc(2.5rem+env(safe-area-inset-top))] z-[18] flex flex-col items-center gap-1">
+                {topCues.map((c, idx) => renderCueSpan(c, `top-${idx}`))}
+              </div>
+            )}
+            {middleCues.length > 0 && (
+              <div className="pointer-events-none fixed inset-x-6 top-1/2 z-[18] flex -translate-y-1/2 flex-col items-center gap-1">
+                {middleCues.map((c, idx) => renderCueSpan(c, `mid-${idx}`))}
+              </div>
+            )}
+            {bottomCues.length > 0 && (
+              <div className="pointer-events-none fixed inset-x-6 bottom-[calc(4.2rem+env(safe-area-inset-bottom))] z-[18] flex flex-col items-center gap-1">
+                {bottomCues.map((c, idx) => renderCueSpan(c, `bot-${idx}`))}
+              </div>
+            )}
+            {posCues.map((c, idx) => (
               <div
-                key={idx}
-                className="max-w-[90vw] whitespace-pre-line rounded-lg bg-black/55 px-3 py-1 text-[17px] leading-snug font-semibold text-white shadow-lg"
+                key={`pos-${idx}`}
+                className="pointer-events-none fixed z-[18] -translate-x-1/2 -translate-y-1/2"
                 style={{
-                  textShadow: "0 1px 4px rgba(0,0,0,0.95), 0 0 2px rgba(0,0,0,0.95)",
+                  left: `${(c.style.posXRatio ?? 0.5) * 100}%`,
+                  top: `${(c.style.posYRatio ?? 0.85) * 100}%`,
                 }}
               >
-                {line}
+                {renderCueSpan(c, `pos-inner-${idx}`)}
               </div>
             ))}
-          </div>
+          </>
         );
       })()}
 
@@ -777,8 +869,8 @@ export const MobileVideoPlayer: React.FC<MobileVideoPlayerProps> = ({
       {/* Gesture HUD */}
       {hudText && !longPressActive && (
         <div className="pointer-events-none fixed top-1/2 left-1/2 z-30 flex -translate-x-1/2 -translate-y-1/2 items-center gap-2 rounded-2xl bg-black/75 px-5 py-3 text-base font-semibold text-white shadow-xl backdrop-blur-md">
-          {hudText.startsWith("亮度") && <Sun className="h-4 w-4 text-amber-300" />}
-          {hudText.startsWith("音量") && <Volume2 className="h-4 w-4 text-sky-300" />}
+          {hudText.includes("亮度") && <Sun className="h-4 w-4 text-amber-300" />}
+          {hudText.includes("音量") && <Volume2 className="h-4 w-4 text-sky-300" />}
           <span>{hudText}</span>
         </div>
       )}
@@ -786,6 +878,7 @@ export const MobileVideoPlayer: React.FC<MobileVideoPlayerProps> = ({
       {/* Stats Info Card */}
       {statsVisible && (
         <div
+          data-osd-interactive="true"
           className="fixed top-[calc(4.5rem+env(safe-area-inset-top))] left-5 z-30 w-64 rounded-2xl border border-white/15 bg-[#0D131C]/85 p-3.5 text-xs text-white/85 shadow-2xl backdrop-blur-xl"
           onTouchStart={(e) => e.stopPropagation()}
           onTouchMove={(e) => e.stopPropagation()}
@@ -814,6 +907,7 @@ export const MobileVideoPlayer: React.FC<MobileVideoPlayerProps> = ({
       {/* Episode Drawer */}
       {episodeDrawerOpen && session.playlistQueue && (
         <div
+          data-osd-interactive="true"
           className="fixed inset-y-0 right-0 z-40 flex w-80 max-w-[82vw] flex-col border-l border-white/12 bg-[#0D131C]/95 pt-[calc(1rem+env(safe-area-inset-top))] pb-[calc(1rem+env(safe-area-inset-bottom))] shadow-2xl backdrop-blur-xl"
           onTouchStart={(e) => e.stopPropagation()}
           onTouchMove={(e) => e.stopPropagation()}
@@ -860,6 +954,7 @@ export const MobileVideoPlayer: React.FC<MobileVideoPlayerProps> = ({
       {/* Error Overlay */}
       {errorMessage && (
         <div
+          data-osd-interactive="true"
           className="fixed inset-0 z-40 flex flex-col items-center justify-center gap-4 bg-black/85 p-6 text-center backdrop-blur-md"
           onTouchStart={(e) => e.stopPropagation()}
           onTouchMove={(e) => e.stopPropagation()}
@@ -885,6 +980,7 @@ export const MobileVideoPlayer: React.FC<MobileVideoPlayerProps> = ({
       >
         {/* Top Bar */}
         <div
+          data-osd-interactive="true"
           className={cn(
             "flex items-center justify-between bg-gradient-to-b from-black/80 via-black/40 to-transparent px-5 pt-[calc(1rem+env(safe-area-inset-top))] pb-6",
             osdVisible && "pointer-events-auto",
@@ -938,6 +1034,7 @@ export const MobileVideoPlayer: React.FC<MobileVideoPlayerProps> = ({
 
         {/* Bottom Bar */}
         <div
+          data-osd-interactive="true"
           className={cn(
             "bg-gradient-to-t from-black/85 via-black/45 to-transparent px-5 pt-8 pb-[calc(1.25rem+env(safe-area-inset-bottom))]",
             osdVisible && "pointer-events-auto",

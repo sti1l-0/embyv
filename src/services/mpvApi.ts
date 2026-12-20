@@ -91,13 +91,15 @@ export const mpvApi = {
               st.codec &&
               !/pgs|dvd|vobsub|hdmv|dvb/i.test(st.codec)
             ) {
-              const vttUrl = `${parsedBase.origin}${basePrefix}/Videos/${encodeURIComponent(request.itemId)}/${encodeURIComponent(mediaSourceId)}/Subtitles/${st.index}/Stream.vtt${apiKey ? `?api_key=${encodeURIComponent(apiKey)}` : ""}`;
+              const isAss = /^(ass|ssa)$/i.test(st.codec);
+              const subExt = isAss ? "ass" : "vtt";
+              const subUrl = `${parsedBase.origin}${basePrefix}/Videos/${encodeURIComponent(request.itemId)}/${encodeURIComponent(mediaSourceId)}/Subtitles/${st.index}/Stream.${subExt}${apiKey ? `?api_key=${encodeURIComponent(apiKey)}` : ""}`;
               merged.push({
                 streamIndex: st.index,
                 title: st.displayTitle || st.title || st.language || `字幕 #${st.index}`,
                 language: st.language,
                 codec: st.codec,
-                url: vttUrl,
+                url: subUrl,
                 isForced: st.isForced,
               });
               seen.add(st.index);

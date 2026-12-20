@@ -677,7 +677,9 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
 
   const isMobile = isMobilePlatform();
   const visibleSidebarItems = isMobile
-    ? SIDEBAR_ITEMS.filter((item) => item.key !== "external_player")
+    ? SIDEBAR_ITEMS.filter(
+        (item) => item.key !== "external_player" && item.key !== "cache",
+      )
     : SIDEBAR_ITEMS;
 
   return (
@@ -1162,83 +1164,87 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                 </SettingsRow>
               </SettingsCard>
 
-              {/* Card A: Global Win32 Boss Key (`老板键`) */}
-              <SettingsCard>
-                <SettingsRow
-                  icon={<EyeOff className="h-[18px] w-[18px]" />}
-                  title="启用全局老板键 (Boss Key)"
-                  description="在任意界面或后台按下全局热键，立即暂停 mpv 播放并隐藏主窗口与播放器窗口；再次按下即可一键恢复原窗口状态"
-                >
-                  <MonochromeSwitch
-                    checked={settings.shortcuts.bossKeyEnabled}
-                    onChange={(enabled) =>
-                      void handleUpdateBossKey(
-                        settings.shortcuts.bossKey,
-                        enabled,
-                      )
-                    }
-                    ariaLabel="启用全局老板键"
-                  />
-                </SettingsRow>
+              {/* Card A: Global Win32 Boss Key (`老板键`) — Desktop only */}
+              {!isMobile && (
+                <SettingsCard>
+                  <SettingsRow
+                    icon={<EyeOff className="h-[18px] w-[18px]" />}
+                    title="启用全局老板键 (Boss Key)"
+                    description="在任意界面或后台按下全局热键，立即暂停 mpv 播放并隐藏主窗口与播放器窗口；再次按下即可一键恢复原窗口状态"
+                  >
+                    <MonochromeSwitch
+                      checked={settings.shortcuts.bossKeyEnabled}
+                      onChange={(enabled) =>
+                        void handleUpdateBossKey(
+                          settings.shortcuts.bossKey,
+                          enabled,
+                        )
+                      }
+                      ariaLabel="启用全局老板键"
+                    />
+                  </SettingsRow>
 
-                <SettingsRow
-                  title="老板键全局快捷键"
-                  description="建议使用含 Ctrl / Alt 的组合键（如 Ctrl+Alt+H 或 Alt+Q），避免与日常打字冲突"
-                >
-                  <ShortcutRecorderButton
-                    value={settings.shortcuts.bossKey}
-                    requireModifier
-                    forBossKey
-                    onValidationWarning={showShortcutWarning}
-                    onChange={(nextCombo) =>
-                      void handleUpdateBossKey(
-                        nextCombo,
-                        settings.shortcuts.bossKeyEnabled,
-                      )
-                    }
-                  />
-                </SettingsRow>
-              </SettingsCard>
+                  <SettingsRow
+                    title="老板键全局快捷键"
+                    description="建议使用含 Ctrl / Alt 的组合键（如 Ctrl+Alt+H 或 Alt+Q），避免与日常打字冲突"
+                  >
+                    <ShortcutRecorderButton
+                      value={settings.shortcuts.bossKey}
+                      requireModifier
+                      forBossKey
+                      onValidationWarning={showShortcutWarning}
+                      onChange={(nextCombo) =>
+                        void handleUpdateBossKey(
+                          nextCombo,
+                          settings.shortcuts.bossKeyEnabled,
+                        )
+                      }
+                    />
+                  </SettingsRow>
+                </SettingsCard>
+              )}
 
-              {shortcutConflictNotice && (
+              {!isMobile && shortcutConflictNotice && (
                 <div className="mb-4 flex items-center gap-2 rounded-[12px] border border-[#F5B82E]/35 bg-[#F5B82E]/12 px-4 py-2.5 text-[12.5px] text-[#F5B82E]">
                   <AlertCircle className="h-4 w-4 shrink-0" />
                   <span>{shortcutConflictNotice}</span>
                 </div>
               )}
 
-              {/* Card B: Remappable Player Keyboard Shortcuts */}
-              <SettingsCard>
-                <SettingsRow
-                  icon={<Keyboard className="h-[18px] w-[18px]" />}
-                  title="播放器快捷键自定义"
-                  description="点击任意按键胶囊进入录制状态，按下目标键位即可实时绑定（Esc 取消录制）"
-                >
-                  <ActionCapsuleButton
-                    onClick={() => void handleResetShortcuts()}
-                  >
-                    <RotateCcw className="h-3.5 w-3.5" />
-                    <span>恢复默认快捷键</span>
-                  </ActionCapsuleButton>
-                </SettingsRow>
-
-                {PLAYER_SHORTCUT_ROWS.map((row) => (
+              {/* Card B: Remappable Player Keyboard Shortcuts — Desktop only */}
+              {!isMobile && (
+                <SettingsCard>
                   <SettingsRow
-                    key={row.key}
-                    title={row.label}
-                    description={row.description}
+                    icon={<Keyboard className="h-[18px] w-[18px]" />}
+                    title="播放器快捷键自定义"
+                    description="点击任意按键胶囊进入录制状态，按下目标键位即可实时绑定（Esc 取消录制）"
                   >
-                    <ShortcutRecorderButton
-                      value={settings.shortcuts[row.key]}
-                      suffixBadge={row.suffixBadge}
-                      onValidationWarning={showShortcutWarning}
-                      onChange={(nextCombo) =>
-                        handleUpdatePlayerShortcut(row.key, nextCombo)
-                      }
-                    />
+                    <ActionCapsuleButton
+                      onClick={() => void handleResetShortcuts()}
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" />
+                      <span>恢复默认快捷键</span>
+                    </ActionCapsuleButton>
                   </SettingsRow>
-                ))}
-              </SettingsCard>
+
+                  {PLAYER_SHORTCUT_ROWS.map((row) => (
+                    <SettingsRow
+                      key={row.key}
+                      title={row.label}
+                      description={row.description}
+                    >
+                      <ShortcutRecorderButton
+                        value={settings.shortcuts[row.key]}
+                        suffixBadge={row.suffixBadge}
+                        onValidationWarning={showShortcutWarning}
+                        onChange={(nextCombo) =>
+                          handleUpdatePlayerShortcut(row.key, nextCombo)
+                        }
+                      />
+                    </SettingsRow>
+                  ))}
+                </SettingsCard>
+              )}
             </>
           )}
 
@@ -1246,54 +1252,58 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
           {section === "playback" && (
             <>
               <SettingsCard>
-                <SettingsRow
-                  icon={<Cpu className="h-[18px] w-[18px]" />}
-                  title="硬件解码方式 (hwdec)"
-                  description="设置 mpv 视频硬解管线（推荐 auto-safe 或 d3d11va）"
-                >
-                  <CapsuleSelect<HwdecMode>
-                    value={settings.player.hwdec}
-                    onChange={(hwdec) => patchPlayer({ hwdec })}
-                    options={[
-                      { value: "auto-safe", label: "auto-safe (推荐)" },
-                      { value: "auto", label: "auto" },
-                      { value: "d3d11va", label: "d3d11va (Windows 硬解)" },
-                      { value: "nvdec", label: "nvdec (NVIDIA)" },
-                      { value: "no", label: "no (软解)" },
-                    ]}
-                  />
-                </SettingsRow>
+                {!isMobile && (
+                  <>
+                    <SettingsRow
+                      icon={<Cpu className="h-[18px] w-[18px]" />}
+                      title="硬件解码方式 (hwdec)"
+                      description="设置 mpv 视频硬解管线（推荐 auto-safe 或 d3d11va）"
+                    >
+                      <CapsuleSelect<HwdecMode>
+                        value={settings.player.hwdec}
+                        onChange={(hwdec) => patchPlayer({ hwdec })}
+                        options={[
+                          { value: "auto-safe", label: "auto-safe (推荐)" },
+                          { value: "auto", label: "auto" },
+                          { value: "d3d11va", label: "d3d11va (Windows 硬解)" },
+                          { value: "nvdec", label: "nvdec (NVIDIA)" },
+                          { value: "no", label: "no (软解)" },
+                        ]}
+                      />
+                    </SettingsRow>
 
-                <SettingsRow
-                  icon={<Layers className="h-[18px] w-[18px]" />}
-                  title="视频输出驱动 (vo)"
-                  description="修改 mpv 视频渲染后端（Anime4K 着色器需使用 gpu-next 或 gpu）"
-                >
-                  <CapsuleSelect<VideoOutputDriver>
-                    value={settings.player.videoOutput}
-                    onChange={(videoOutput) => patchPlayer({ videoOutput })}
-                    options={[
-                      { value: "gpu-next", label: "gpu-next (推荐)" },
-                      { value: "gpu", label: "gpu" },
-                      { value: "direct3d", label: "d3d11 (direct3d)" },
-                    ]}
-                  />
-                </SettingsRow>
+                    <SettingsRow
+                      icon={<Layers className="h-[18px] w-[18px]" />}
+                      title="视频输出驱动 (vo)"
+                      description="修改 mpv 视频渲染后端（Anime4K 着色器需使用 gpu-next 或 gpu）"
+                    >
+                      <CapsuleSelect<VideoOutputDriver>
+                        value={settings.player.videoOutput}
+                        onChange={(videoOutput) => patchPlayer({ videoOutput })}
+                        options={[
+                          { value: "gpu-next", label: "gpu-next (推荐)" },
+                          { value: "gpu", label: "gpu" },
+                          { value: "direct3d", label: "d3d11 (direct3d)" },
+                        ]}
+                      />
+                    </SettingsRow>
 
-                <SettingsRow
-                  title="D3D11 渲染 GPU"
-                  description="指定 D3D11 视频渲染使用的显卡适配器名称"
-                >
-                  <CapsuleSelect<string>
-                    value={settings.player.d3d11Gpu}
-                    onChange={(d3d11Gpu) => patchPlayer({ d3d11Gpu })}
-                    options={[
-                      { value: "auto", label: "自动" },
-                      { value: "discrete", label: "优先独立显卡" },
-                      { value: "integrated", label: "优先核芯显卡" },
-                    ]}
-                  />
-                </SettingsRow>
+                    <SettingsRow
+                      title="D3D11 渲染 GPU"
+                      description="指定 D3D11 视频渲染使用的显卡适配器名称"
+                    >
+                      <CapsuleSelect<string>
+                        value={settings.player.d3d11Gpu}
+                        onChange={(d3d11Gpu) => patchPlayer({ d3d11Gpu })}
+                        options={[
+                          { value: "auto", label: "自动" },
+                          { value: "discrete", label: "优先独立显卡" },
+                          { value: "integrated", label: "优先核芯显卡" },
+                        ]}
+                      />
+                    </SettingsRow>
+                  </>
+                )}
 
                 <SettingsRow
                   title="默认画面缩放模式"
@@ -1312,71 +1322,77 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                   />
                 </SettingsRow>
 
-                <SettingsRow
-                  icon={<Sparkles className="h-[18px] w-[18px]" />}
-                  title="默认画面增强 (Anime4K)"
-                  description="启动播放时自动挂载内置 Anime4K GLSL 实时超分与线条还原着色器"
-                >
-                  <CapsuleSelect<Anime4kPreset>
-                    value={settings.player.defaultShaderPreset}
-                    widthClass="w-[232px]"
-                    onChange={(defaultShaderPreset) => {
-                      patchPlayer({ defaultShaderPreset });
-                      const picked = SHADER_PRESET_OPTIONS.find(
-                        (o) => o.value === defaultShaderPreset,
-                      )?.label;
-                      showNotice(
-                        defaultShaderPreset === "off"
-                          ? "已关闭默认 Anime4K 画面增强"
-                          : `已设为默认：${picked ?? defaultShaderPreset}`,
-                      );
-                    }}
-                    options={SHADER_PRESET_OPTIONS}
-                  />
-                </SettingsRow>
+                {!isMobile && (
+                  <SettingsRow
+                    icon={<Sparkles className="h-[18px] w-[18px]" />}
+                    title="默认画面增强 (Anime4K)"
+                    description="启动播放时自动挂载内置 Anime4K GLSL 实时超分与线条还原着色器"
+                  >
+                    <CapsuleSelect<Anime4kPreset>
+                      value={settings.player.defaultShaderPreset}
+                      widthClass="w-[232px]"
+                      onChange={(defaultShaderPreset) => {
+                        patchPlayer({ defaultShaderPreset });
+                        const picked = SHADER_PRESET_OPTIONS.find(
+                          (o) => o.value === defaultShaderPreset,
+                        )?.label;
+                        showNotice(
+                          defaultShaderPreset === "off"
+                            ? "已关闭默认 Anime4K 画面增强"
+                            : `已设为默认：${picked ?? defaultShaderPreset}`,
+                        );
+                      }}
+                      options={SHADER_PRESET_OPTIONS}
+                    />
+                  </SettingsRow>
+                )}
               </SettingsCard>
 
               <SettingsCard>
-                <SettingsRow
-                  title="播放时默认全屏"
-                  description="开启后点击播放将以全屏状态启动内置播放器窗口"
-                >
-                  <MonochromeSwitch
-                    checked={settings.player.alwaysFullscreen}
-                    onChange={(alwaysFullscreen) =>
-                      patchPlayer({ alwaysFullscreen })
-                    }
-                    ariaLabel="播放时默认全屏"
-                  />
-                </SettingsRow>
+                {!isMobile && (
+                  <>
+                    <SettingsRow
+                      title="播放时默认全屏"
+                      description="开启后点击播放将以全屏状态启动内置播放器窗口"
+                    >
+                      <MonochromeSwitch
+                        checked={settings.player.alwaysFullscreen}
+                        onChange={(alwaysFullscreen) =>
+                          patchPlayer({ alwaysFullscreen })
+                        }
+                        ariaLabel="播放时默认全屏"
+                      />
+                    </SettingsRow>
 
-                <SettingsRow
-                  title="播放时隐藏主界面"
-                  description="开启后启动播放器时自动最小化/隐藏主媒体库窗口，退出播放后自动恢复"
-                >
-                  <MonochromeSwitch
-                    checked={settings.player.hideMainOnPlay}
-                    onChange={(hideMainOnPlay) =>
-                      patchPlayer({ hideMainOnPlay })
-                    }
-                    ariaLabel="播放时隐藏主界面"
-                  />
-                </SettingsRow>
+                    <SettingsRow
+                      title="播放时隐藏主界面"
+                      description="开启后启动播放器时自动最小化/隐藏主媒体库窗口，退出播放后自动恢复"
+                    >
+                      <MonochromeSwitch
+                        checked={settings.player.hideMainOnPlay}
+                        onChange={(hideMainOnPlay) =>
+                          patchPlayer({ hideMainOnPlay })
+                        }
+                        ariaLabel="播放时隐藏主界面"
+                      />
+                    </SettingsRow>
 
-                <SettingsRow
-                  icon={<Volume2 className="h-[18px] w-[18px]" />}
-                  title="最大音量上限（软件增益）"
-                  description="允许播放器音量突破 100% 上限（mpv volume-max），用于放大偏小片源音量；设为 100% 即关闭额外放大"
-                >
-                  <SettingsSlider
-                    value={settings.player.volumeMax ?? 150}
-                    min={100}
-                    max={200}
-                    step={10}
-                    formatValue={(v) => `${v}%`}
-                    onChange={(volumeMax) => patchPlayer({ volumeMax })}
-                  />
-                </SettingsRow>
+                    <SettingsRow
+                      icon={<Volume2 className="h-[18px] w-[18px]" />}
+                      title="最大音量上限（软件增益）"
+                      description="允许播放器音量突破 100% 上限（mpv volume-max），用于放大偏小片源音量；设为 100% 即关闭额外放大"
+                    >
+                      <SettingsSlider
+                        value={settings.player.volumeMax ?? 150}
+                        min={100}
+                        max={200}
+                        step={10}
+                        formatValue={(v) => `${v}%`}
+                        onChange={(volumeMax) => patchPlayer({ volumeMax })}
+                      />
+                    </SettingsRow>
+                  </>
+                )}
 
                 <SettingsRow
                   title="首选音频语言"
