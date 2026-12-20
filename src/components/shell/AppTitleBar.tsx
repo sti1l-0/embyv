@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { systemApi } from "@/services";
 import { cn } from "@/lib/format";
+import { isMobilePlatform } from "@/lib/platform";
 import { useAppStore } from "@/stores/AppStore";
 import type { LibrarySubTab } from "@/types";
 import { EmbyBrandIcon, EmbyvAppIcon } from "./EmbyBrandIcon";
@@ -327,33 +328,35 @@ export const AppTitleBar: React.FC<AppTitleBarProps> = ({ onRefresh }) => {
             </>
           )}
 
-          {/* Frameless Window Control Capsule (`108x36px` `[— ❐ ✕]`) */}
-          <div className="glass-pill grid h-9 w-[108px] shrink-0 grid-cols-3 overflow-hidden rounded-full">
-            <button
-              type="button"
-              onClick={handleMinimize}
-              title="最小化"
-              className="flex h-full w-full items-center justify-center text-white/80 hover:bg-white/[0.12] hover:text-white transition"
-            >
-              <Minus className="h-3.5 w-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={handleToggleMaximize}
-              title="最大化 / 还原"
-              className="flex h-full w-full items-center justify-center text-white/80 hover:bg-white/[0.12] hover:text-white transition"
-            >
-              <Copy className="h-3 w-3 rotate-90" />
-            </button>
-            <button
-              type="button"
-              onClick={() => void handleClose()}
-              title={settings.general.minimizeToTray ? "最小化到系统托盘" : "关闭"}
-              className="flex h-full w-full items-center justify-center text-white/80 hover:bg-[#FF5A5F] hover:text-white transition"
-            >
-              <X className="h-3.5 w-3.5" />
-            </button>
-          </div>
+          {/* Frameless Window Control Capsule (`108x36px` `[— ❐ ✕]`) — Desktop only */}
+          {!isMobilePlatform() && (
+            <div className="glass-pill grid h-9 w-[108px] shrink-0 grid-cols-3 overflow-hidden rounded-full">
+              <button
+                type="button"
+                onClick={handleMinimize}
+                title="最小化"
+                className="flex h-full w-full items-center justify-center text-white/80 hover:bg-white/[0.12] hover:text-white transition"
+              >
+                <Minus className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={handleToggleMaximize}
+                title="最大化 / 还原"
+                className="flex h-full w-full items-center justify-center text-white/80 hover:bg-white/[0.12] hover:text-white transition"
+              >
+                <Copy className="h-3 w-3 rotate-90" />
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleClose()}
+                title={settings.general.minimizeToTray ? "最小化到系统托盘" : "关闭"}
+                className="flex h-full w-full items-center justify-center text-white/80 hover:bg-[#FF5A5F] hover:text-white transition"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          )}
         </div>
       </header>
 

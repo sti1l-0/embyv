@@ -461,3 +461,39 @@ pub struct TrickplayPreviewResult {
     pub sprite_height: Option<u32>,
     pub chapter_name: Option<String>,
 }
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum MediaSegmentKind {
+    Intro,
+    Outro,
+    Recap,
+    Preview,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum MediaSegmentSource {
+    EmbyMarker,
+    JellyfinApi,
+    ChapterName,
+    IntroDb,
+    AniSkip,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MediaSegment {
+    pub kind: MediaSegmentKind,
+    pub start_seconds: f64,
+    pub end_seconds: f64,
+    pub source: MediaSegmentSource,
+    pub label: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MediaSegmentsResult {
+    pub item_id: String,
+    pub segments: Vec<MediaSegment>,
+}

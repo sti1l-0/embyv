@@ -4,6 +4,7 @@
 pub mod client;
 pub mod commands;
 pub mod models;
+pub mod segments;
 pub mod trickplay;
 pub mod wire;
 
@@ -36,8 +37,9 @@ use client::{
 use models::{
     EmbyChapter, EmbyFilterTag, EmbyItem, EmbyItemsQuery, EmbyItemsResult, EmbyLibraryView,
     EmbyLoginRequest, EmbyPosterPreview, EmbySearchQuery, EmbyServerAccount, EmbyUserData,
-    PlaybackInfoRequest, PlaybackProgressPayload, PlaybackStoppedPayload, PublicServerInfo,
-    ResolvedPlaybackSource, ServersSnapshot, TrickplayPreviewKind, TrickplayPreviewResult,
+    MediaSegmentsResult, PlaybackInfoRequest, PlaybackProgressPayload, PlaybackStoppedPayload,
+    PublicServerInfo, ResolvedPlaybackSource, ServersSnapshot, TrickplayPreviewKind,
+    TrickplayPreviewResult,
 };
 use trickplay::{
     compute_trickplay_sprite, extract_bif_jpeg_frame, match_chapter_at_seconds,
@@ -66,6 +68,10 @@ pub struct EmbyState {
     trickplay_meta_cache: RwLock<HashMap<(String, String), CachedTrickplayMeta>>,
     /// Bounded in-memory cache `(server_id, item_id, media_source_id) -> Option<Arc<Vec<u8>>>` for Roku `.bif`.
     bif_cache: RwLock<HashMap<(String, String, String), Option<Arc<Vec<u8>>>>>,
+    /// In-memory cache `(server_id, series_id) -> ProviderIds` so binge-watching avoids repeated series fetches.
+    series_provider_cache: RwLock<HashMap<(String, String), HashMap<String, String>>>,
+    /// In-memory cache `(server_id, item_id, use_online_db) -> MediaSegmentsResult`.
+    media_segments_cache: RwLock<HashMap<(String, String, bool), MediaSegmentsResult>>,
 }
 
 impl EmbyState {
@@ -105,6 +111,8 @@ impl EmbyState {
             active_sessions: RwLock::new(HashMap::new()),
             trickplay_meta_cache: RwLock::new(HashMap::new()),
             bif_cache: RwLock::new(HashMap::new()),
+            series_provider_cache: RwLock::new(HashMap::new()),
+            media_segments_cache: RwLock::new(HashMap::new()),
         })
     }
 
@@ -1415,6 +1423,103 @@ impl EmbyState {
 
         let _ = self.touch_last_watched(&server.id).await;
         Ok(())
+    }
+
+    /// Resolves intro/outro/recap/preview segments for an item from Emby/Jellyfin markers,
+    /// chapter names, and optional public databases (IntroDB / AniSkip).
+    pub async fn get_media_segments(
+        &self,
+        network: &NetworkSettings,
+        item_id: &str,
+        duration_seconds: Option<f64>,
+        use_online_db: bool,
+    ) -> AppResult<MediaSegmentsResult> {
+        let clean_id = item_id.trim();
+        if clean_id.is_empty() {
+            return Ok(MediaSegmentsResult::default());
+        }
+
+        let server = self.require_active_server().await?;
+        let cache_key = (server.id.clone(), clean_id.to_string(), use_online_db);
+        if let Some(cached) = self.media_segments_cache.read().await.get(&cache_key).cloned() {
+            return Ok(cached);
+        }
+
+        let client = self.client_for_network(network).await?;
+        let path = format!("Users/{}/Items/{}", server.user_id, clean_id);
+        let raw_item: RawEmbyItem = send_emby_json(
+            &client,
+            &server,
+            &self.device_name,
+            Method::GET,
+            &path,
+            &[],
+            None,
+        )
+        .await?;
+        let item = raw_item.into_item(&server.server_system_id);
+
+        // Fetch Series ProviderIds once per series for Episode online DB matching (IntroDB / AniSkip).
+        let series_provider_ids: Option<HashMap<String, String>> = if use_online_db
+            && item.item_type.eq_ignore_ascii_case("Episode")
+        {
+            if let Some(series_id) = item.series_id.as_deref().filter(|s| !s.trim().is_empty()) {
+                let s_key = (server.id.clone(), series_id.to_string());
+                let cached_series = self.series_provider_cache.read().await.get(&s_key).cloned();
+                if let Some(pids) = cached_series {
+                    Some(pids)
+                } else {
+                    let s_path = format!("Users/{}/Items/{}", server.user_id, series_id);
+                    if let Ok(raw_series) = send_emby_json::<RawEmbyItem>(
+                        &client,
+                        &server,
+                        &self.device_name,
+                        Method::GET,
+                        &s_path,
+                        &[],
+                        None,
+                    )
+                    .await
+                    {
+                        let pids = raw_series.provider_ids;
+                        let mut guard = self.series_provider_cache.write().await;
+                        if guard.len() > 256 {
+                            guard.clear();
+                        }
+                        guard.insert(s_key, pids.clone());
+                        Some(pids)
+                    } else {
+                        None
+                    }
+                }
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+
+        let result = segments::resolve_media_segments_for_item(
+            &client,
+            &server,
+            &self.device_name,
+            network,
+            &item,
+            series_provider_ids.as_ref(),
+            duration_seconds,
+            use_online_db,
+        )
+        .await;
+
+        {
+            let mut guard = self.media_segments_cache.write().await;
+            if guard.len() > 256 {
+                guard.clear();
+            }
+            guard.insert(cache_key, result.clone());
+        }
+
+        Ok(result)
     }
 }
 

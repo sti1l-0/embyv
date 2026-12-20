@@ -2,8 +2,16 @@ pub mod config;
 pub mod danmaku;
 pub mod emby;
 pub mod error;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub mod mpv;
+#[cfg(any(target_os = "android", target_os = "ios"))]
+#[path = "mpv/mobile_stub.rs"]
 pub mod mpv;
 pub mod state;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub mod system;
+#[cfg(any(target_os = "android", target_os = "ios"))]
+#[path = "system/mobile_stub.rs"]
 pub mod system;
 
 use std::sync::Arc;
@@ -14,11 +22,62 @@ use crate::{
     system::SystemState,
 };
 
+#[tauri::command]
+async fn mobile_get_brightness(
+    app: tauri::AppHandle,
+) -> Result<f32, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        app.state::<tauri_plugin_mobile_media::MobileMedia<tauri::Wry>>()
+            .get_brightness()
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn mobile_set_brightness(
+    app: tauri::AppHandle,
+    value: f32,
+) -> Result<f32, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        app.state::<tauri_plugin_mobile_media::MobileMedia<tauri::Wry>>()
+            .set_brightness(value)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn mobile_get_volume(
+    app: tauri::AppHandle,
+) -> Result<f32, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        app.state::<tauri_plugin_mobile_media::MobileMedia<tauri::Wry>>()
+            .get_volume()
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn mobile_set_volume(
+    app: tauri::AppHandle,
+    value: f32,
+) -> Result<f32, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        app.state::<tauri_plugin_mobile_media::MobileMedia<tauri::Wry>>()
+            .set_volume(value)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_mobile_media::init())
         .setup(|app| {
             let app_data_dir = app
                 .path()
@@ -56,10 +115,14 @@ pub fn run() {
                 .map_err(|e| format!("初始化系统托盘与快捷键失败: {e}"))?;
             app.manage(app_state);
             Ok(())
-        })
-        .on_window_event(|window, event| {
-            system::handle_window_event(window, event);
-        })
+        });
+
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    let builder = builder.on_window_event(|window, event| {
+        system::handle_window_event(window, event);
+    });
+
+    builder
         .invoke_handler(tauri::generate_handler![
             // Config, portable.mode & built-in mpv auto-downloader commands (9)
             config::commands::config_get_settings,
@@ -90,6 +153,7 @@ pub fn run() {
             emby::commands::emby_get_collections,
             emby::commands::emby_get_collection_items,
             emby::commands::emby_get_trickplay_preview,
+            emby::commands::emby_get_media_segments,
             emby::commands::emby_toggle_favorite,
             emby::commands::emby_toggle_played,
             emby::commands::emby_get_playback_info,
@@ -125,6 +189,11 @@ pub fn run() {
             system::commands::system_hide_to_tray,
             system::commands::system_restore_from_tray,
             system::commands::system_quit_app,
+            // Mobile native hardware brightness & volume commands (4)
+            mobile_get_brightness,
+            mobile_set_brightness,
+            mobile_get_volume,
+            mobile_set_volume,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Emby Media Client application");
