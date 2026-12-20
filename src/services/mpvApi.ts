@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { isMobilePlatform } from "@/lib/platform";
 import { mobilePlayerBus } from "@/lib/mobilePlayerBus";
+import { buildMobilePlayableUrl, collectMobileSubtitles } from "@/lib/mobileMedia";
 import { embyApi } from "./embyApi";
 import {
   MPV_EVENTS,
@@ -18,39 +19,6 @@ import {
   type TrackSelection,
   type VideoZoomMode,
 } from "@/types";
-
-function buildMobilePlayableUrl(rawUrl: string): string {
-  try {
-    const parsed = new URL(rawUrl);
-    const pathname = parsed.pathname;
-    // Already HLS or natively playable MP4/MOV on iOS/Android WebView
-    if (/\.(m3u8|mp4|mov|m4v)$/i.test(pathname)) {
-      return rawUrl;
-    }
-    // Rewrite Emby `/Videos/{id}/original.{ext}` (e.g. .mkv) to Emby's universal HLS endpoint
-    // so iOS WKWebView & Android WebView can hardware-decode via Emby Remux/HLS.
-    if (/\/Videos\/[^/]+\/original\.[^/]+$/i.test(pathname)) {
-      parsed.pathname = pathname.replace(/\/original\.[^/]+$/i, "/master.m3u8");
-      if (!parsed.searchParams.has("VideoCodec")) {
-        parsed.searchParams.set("VideoCodec", "h264,hevc");
-      }
-      if (!parsed.searchParams.has("AudioCodec")) {
-        parsed.searchParams.set("AudioCodec", "aac,mp3");
-      }
-      if (!parsed.searchParams.has("SegmentContainer")) {
-        // Apple HLS requires fMP4 (`mp4`) for HEVC video; MPEG-TS (`ts`) causes audio-only black screen on iOS/iPadOS.
-        parsed.searchParams.set("SegmentContainer", "mp4");
-      }
-      if (!parsed.searchParams.has("TranscodingMaxAudioChannels")) {
-        parsed.searchParams.set("TranscodingMaxAudioChannels", "2");
-      }
-      return parsed.toString();
-    }
-    return rawUrl;
-  } catch {
-    return rawUrl;
-  }
-}
 
 export const mpvApi = {
   async play(request: MpvPlayRequest): Promise<MpvSessionInfo> {
@@ -74,41 +42,7 @@ export const mpvApi = {
         }
         mediaSourceId = info.mediaSource.id || mediaSourceId;
         playSessionId = info.playSessionId || playSessionId;
-
-        // Collect both external subtitles and embedded text subtitles as Emby WebVTT URLs
-        const seen = new Set<number>();
-        const merged = [...info.externalSubtitles];
-        merged.forEach((s) => seen.add(s.streamIndex));
-        try {
-          const parsedBase = new URL(info.streamUrl);
-          const apiKey = parsedBase.searchParams.get("api_key") ?? "";
-          const prefixMatch = parsedBase.pathname.match(/^(.*)\/Videos\//i);
-          const basePrefix = prefixMatch ? prefixMatch[1] : "";
-          for (const st of info.mediaSource.mediaStreams) {
-            if (
-              st.type === "Subtitle" &&
-              !seen.has(st.index) &&
-              st.codec &&
-              !/pgs|dvd|vobsub|hdmv|dvb/i.test(st.codec)
-            ) {
-              const isAss = /^(ass|ssa)$/i.test(st.codec);
-              const subExt = isAss ? "ass" : "vtt";
-              const subUrl = `${parsedBase.origin}${basePrefix}/Videos/${encodeURIComponent(request.itemId)}/${encodeURIComponent(mediaSourceId)}/Subtitles/${st.index}/Stream.${subExt}${apiKey ? `?api_key=${encodeURIComponent(apiKey)}` : ""}`;
-              merged.push({
-                streamIndex: st.index,
-                title: st.displayTitle || st.title || st.language || `字幕 #${st.index}`,
-                language: st.language,
-                codec: st.codec,
-                url: subUrl,
-                isForced: st.isForced,
-              });
-              seen.add(st.index);
-            }
-          }
-        } catch {
-          // ignore URL parse errors
-        }
-        externalSubtitles = merged;
+        externalSubtitles = collectMobileSubtitles(info, request.itemId, mediaSourceId);
         if (defaultSubtitleIndex === null && info.mediaSource.defaultSubtitleStreamIndex != null) {
           defaultSubtitleIndex = info.mediaSource.defaultSubtitleStreamIndex;
         }

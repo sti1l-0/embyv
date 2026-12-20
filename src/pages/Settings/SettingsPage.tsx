@@ -1038,7 +1038,11 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
               <SettingsCard>
                 <SettingsRow
                   title="快进时间"
-                  description="按下快进快捷键时的单次快进秒数"
+                  description={
+                    isMobile
+                      ? "双击屏幕右侧或点击快进按钮时的单次快进秒数"
+                      : "按下快进快捷键时的单次快进秒数"
+                  }
                 >
                   <SettingsSlider
                     value={settings.player.seekForwardSeconds}
@@ -1054,7 +1058,11 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
 
                 <SettingsRow
                   title="快退时间"
-                  description="按下快退快捷键时的单次快退秒数"
+                  description={
+                    isMobile
+                      ? "双击屏幕左侧或点击快退按钮时的单次快退秒数"
+                      : "按下快退快捷键时的单次快退秒数"
+                  }
                 >
                   <SettingsSlider
                     value={settings.player.seekBackwardSeconds}
@@ -1070,7 +1078,11 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
 
                 <SettingsRow
                   title="倍速播放速率"
-                  description="长按倍速键时的临时加速倍速速率"
+                  description={
+                    isMobile
+                      ? "长按播放画面时的临时加速倍速速率"
+                      : "长按倍速键时的临时加速倍速速率"
+                  }
                 >
                   <SettingsSlider
                     value={settings.player.longPressSpeed}
@@ -1086,7 +1098,11 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
 
                 <SettingsRow
                   title="剧集加载数量"
-                  description="播放剧集时自动向 mpv 队列预挂载后续集数，支持控制条 ⏮ / ⏭ 或 < / > 键无缝切集并逐集回传 Emby 进度"
+                  description={
+                    isMobile
+                      ? "播放剧集时自动加入播放队列的后续集数，支持控制条上一集/下一集或播完自动连播并逐集回传 Emby 进度"
+                      : "播放剧集时自动向 mpv 队列预挂载后续集数，支持控制条 ⏮ / ⏭ 或 < / > 键无缝切集并逐集回传 Emby 进度"
+                  }
                 >
                   <SettingsSlider
                     value={settings.player.seriesLoadCount}

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
   FastForward,
@@ -20,29 +20,42 @@ import {
 } from "lucide-react";
 import { danmakuApi, embyApi } from "@/services";
 import { mobileMediaApi } from "@/services/mobileMediaApi";
+import { useAppStore } from "@/stores/AppStore";
+import { emitBrowseRefresh } from "@/components/shell/browseBridge";
 import type { MobilePlayerSession } from "@/lib/mobilePlayerBus";
+import {
+  argbHexToCss,
+  buildMobilePlayableUrl,
+  collectMobileSubtitles,
+  mapZoomModeToFitMode,
+  pickPreferredSubtitleIndex,
+  type MobileFitMode,
+} from "@/lib/mobileMedia";
+import {
+  findActiveMediaSegment,
+  formatSegmentSourceLabel,
+} from "@/lib/mediaSegments";
 import {
   getActiveSubtitleCues,
   parseSubtitleText,
   type SubtitleCue,
 } from "@/lib/mobileSubtitles";
+import { PlayerDanmakuCanvas } from "./PlayerDanmakuCanvas";
 import { cn } from "@/lib/format";
-import type { DanmakuComment, ExternalSubtitleTrack } from "@/types";
+import type { DanmakuComment, ExternalSubtitleTrack, MediaSegment } from "@/types";
 
 interface MobileVideoPlayerProps {
   session: MobilePlayerSession;
   onExit: () => void;
 }
 
-type FitMode = "contain" | "cover" | "fill";
-
 const SPEED_OPTIONS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3];
-const FIT_MODE_LABELS: Record<FitMode, string> = {
+const FIT_MODE_LABELS: Record<MobileFitMode, string> = {
   contain: "适应",
   cover: "填充",
   fill: "拉伸",
 };
-const FIT_MODE_ORDER: FitMode[] = ["contain", "cover", "fill"];
+const FIT_MODE_ORDER: MobileFitMode[] = ["contain", "cover", "fill"];
 
 function formatTime(sec: number): string {
   if (!Number.isFinite(sec) || sec < 0) return "00:00";
@@ -68,9 +81,18 @@ export const MobileVideoPlayer: React.FC<MobileVideoPlayerProps> = ({
   session,
   onExit,
 }) => {
+  const { settings } = useAppStore();
+  const seekForwardSeconds = settings.player.seekForwardSeconds || 10;
+  const seekBackwardSeconds = settings.player.seekBackwardSeconds || 10;
+  const longPressSpeed = settings.player.longPressSpeed || 2.5;
+  const watchedThresholdPercent = settings.player.watchedThresholdPercent || 80;
+  const skipIntroMode = settings.player.skipIntroMode ?? "prompt";
+  const skipOutroMode = settings.player.skipOutroMode ?? "prompt";
+  const skipUseOnlineDb = settings.player.skipUseOnlineDb ?? true;
+  const skipFeatureEnabled = skipIntroMode !== "off" || skipOutroMode !== "off";
+
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const danmakuCanvasRef = useRef<HTMLCanvasElement | null>(null);
 
   const [streamUrl, setStreamUrl] = useState(session.streamUrl);
   const [title, setTitle] = useState(session.title);
@@ -80,25 +102,36 @@ export const MobileVideoPlayer: React.FC<MobileVideoPlayerProps> = ({
   const [activePlaySessionId, setActivePlaySessionId] = useState(session.playSessionId);
   const [playlistIndex, setPlaylistIndex] = useState(session.initialPlaylistIndex ?? 0);
 
-  // Subtitles state
+  // Subtitles state (honors `settings.player.preferredSubLang`)
   const [subtitleTracks, setSubtitleTracks] = useState<ExternalSubtitleTrack[]>(
     session.externalSubtitles ?? [],
   );
-  const [activeSubtitleIndex, setActiveSubtitleIndex] = useState<number | null>(() => {
-    if (session.defaultSubtitleIndex != null) return session.defaultSubtitleIndex;
-    return session.externalSubtitles?.[0]?.streamIndex ?? null;
-  });
+  const [activeSubtitleIndex, setActiveSubtitleIndex] = useState<number | null>(() =>
+    pickPreferredSubtitleIndex(
+      session.externalSubtitles ?? [],
+      settings.player.preferredSubLang,
+      session.defaultSubtitleIndex,
+    ),
+  );
   const [subtitleCues, setSubtitleCues] = useState<SubtitleCue[]>([]);
   const [subtitleMenuOpen, setSubtitleMenuOpen] = useState(false);
 
-  // Danmaku state
-  const [danmakuEnabled, setDanmakuEnabled] = useState(true);
+  // Danmaku state (synced with `settings.danmaku`)
+  const [danmakuEnabled, setDanmakuEnabled] = useState(settings.danmaku.enabled);
   const [danmakuComments, setDanmakuComments] = useState<DanmakuComment[]>([]);
   const [danmakuStatus, setDanmakuStatus] = useState<string>("匹配中...");
 
-  const [paused, setPaused] = useState(false);
+  // Media segments (Skip Intro / Outro / Recap)
+  const [mediaSegments, setMediaSegments] = useState<MediaSegment[]>([]);
+  const [dismissedSegmentKeys, setDismissedSegmentKeys] = useState<Record<string, boolean>>({});
+  const autoSkippedSegmentKeysRef = useRef<Set<string>>(new Set());
+
+  const [paused, setPaused] = useState(true);
+  const [buffering, setBuffering] = useState(false);
+  const [isSeeking, setIsSeeking] = useState(false);
   const [muted, setMuted] = useState(false);
   const [currentTime, setCurrentTime] = useState(session.startPositionSec || 0);
+  const [scrubPreviewTime, setScrubPreviewTime] = useState<number | null>(null);
   const [duration, setDuration] = useState(session.durationSec || 0);
   const [videoSize, setVideoSize] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
   const [speed, setSpeed] = useState(1);
@@ -106,7 +139,9 @@ export const MobileVideoPlayer: React.FC<MobileVideoPlayerProps> = ({
   const [brightness, setBrightness] = useState(1);
   const [scale, setScale] = useState(1);
   const [rotation, setRotation] = useState(0);
-  const [fitMode, setFitMode] = useState<FitMode>("contain");
+  const [fitMode, setFitMode] = useState<MobileFitMode>(() =>
+    mapZoomModeToFitMode(settings.player.defaultZoomMode),
+  );
 
   const [osdVisible, setOsdVisible] = useState(true);
   const [speedMenuOpen, setSpeedMenuOpen] = useState(false);
@@ -118,11 +153,34 @@ export const MobileVideoPlayer: React.FC<MobileVideoPlayerProps> = ({
 
   const osdTimerRef = useRef<number | null>(null);
   const hudTimerRef = useRef<number | null>(null);
-  const lastTapRef = useRef<number>(0);
+  const lastTapRef = useRef<{ time: number; x: number }>({ time: 0, x: 0 });
+  const singleTapTimerRef = useRef<number | null>(null);
   const longPressTimerRef = useRef<number | null>(null);
   const savedSpeedRef = useRef<number>(1);
+  const pendingStartPosRef = useRef<number>(session.startPositionSec || 0);
   const initialSeekDoneRef = useRef<boolean>(false);
+  const autoPlayAttemptedRef = useRef<boolean>(false);
+  const isScrubbingRef = useRef<boolean>(false);
+  const watchedMarkedItemRef = useRef<string | null>(null);
+  const volumeRef = useRef<number>(1);
+  const mutedRef = useRef<boolean>(false);
   const lastHwUpdateRef = useRef<number>(0);
+
+  useEffect(() => {
+    volumeRef.current = volume;
+  }, [volume]);
+
+  useEffect(() => {
+    mutedRef.current = muted;
+  }, [muted]);
+
+  const effectiveDanmakuSettings = useMemo(
+    () => ({
+      ...settings.danmaku,
+      enabled: danmakuEnabled,
+    }),
+    [danmakuEnabled, settings.danmaku],
+  );
 
   // Fetch initial real hardware brightness & volume on mount
   useEffect(() => {
@@ -202,14 +260,46 @@ export const MobileVideoPlayer: React.FC<MobileVideoPlayerProps> = ({
     }, 3500);
   }, []);
 
+  const tryAutoPlay = useCallback((video: HTMLVideoElement | null) => {
+    if (!video || autoPlayAttemptedRef.current) return;
+    autoPlayAttemptedRef.current = true;
+    const playPromise = video.play();
+    if (playPromise && typeof playPromise.then === "function") {
+      playPromise
+        .then(() => {
+          setPaused(false);
+        })
+        .catch(() => {
+          setPaused(video.paused);
+        });
+    } else {
+      setPaused(video.paused);
+    }
+  }, []);
+
+  // Reset autoplay flag & attempt immediate playback when streamUrl changes
+  useEffect(() => {
+    autoPlayAttemptedRef.current = false;
+    setPaused(true);
+    const v = videoRef.current;
+    if (v) {
+      v.load();
+      tryAutoPlay(v);
+    }
+  }, [streamUrl, tryAutoPlay]);
+
   const togglePlayPause = useCallback(() => {
     const v = videoRef.current;
     if (!v) return;
     if (v.paused) {
-      void v.play().catch(() => undefined);
+      void v
+        .play()
+        .then(() => setPaused(false))
+        .catch(() => setPaused(true));
       showHud("继续播放", 800);
     } else {
       v.pause();
+      setPaused(true);
       showHud("已暂停", 800);
     }
     resetOsdTimer();
@@ -267,6 +357,7 @@ export const MobileVideoPlayer: React.FC<MobileVideoPlayerProps> = ({
         positionTicks: posTicks,
       })
       .catch(() => undefined);
+    emitBrowseRefresh();
     onExit();
   }, [activeItemId, activeMediaSourceId, activePlaySessionId, currentTime, onExit]);
 
@@ -276,6 +367,19 @@ export const MobileVideoPlayer: React.FC<MobileVideoPlayerProps> = ({
       if (!queue || nextIndex < 0 || nextIndex >= queue.length) return;
       const entry = queue[nextIndex];
       try {
+        // Report stop for the previous episode before switching
+        const v = videoRef.current;
+        if (v) {
+          void embyApi
+            .reportStopped({
+              itemId: activeItemId,
+              mediaSourceId: activeMediaSourceId,
+              playSessionId: activePlaySessionId,
+              positionTicks: Math.floor(v.currentTime * 10_000_000),
+            })
+            .catch(() => undefined);
+        }
+
         showHud(`正在切换：${entry.title}`, 2000);
         setEpisodeDrawerOpen(false);
         const info = await embyApi.getPlaybackInfo({
@@ -285,39 +389,42 @@ export const MobileVideoPlayer: React.FC<MobileVideoPlayerProps> = ({
           subtitleStreamIndex: entry.subtitleStreamIndex,
           startTimeTicks: entry.startPositionTicks,
         });
-        let nextUrl = info.streamUrl;
-        try {
-          const parsed = new URL(nextUrl);
-          if (
-            !/\.(m3u8|mp4|mov|m4v)$/i.test(parsed.pathname) &&
-            /\/Videos\/[^/]+\/original\.[^/]+$/i.test(parsed.pathname)
-          ) {
-            parsed.pathname = parsed.pathname.replace(/\/original\.[^/]+$/i, "/master.m3u8");
-            parsed.searchParams.set("VideoCodec", "h264,hevc");
-            parsed.searchParams.set("AudioCodec", "aac,mp3");
-            parsed.searchParams.set("SegmentContainer", "mp4");
-            parsed.searchParams.set("TranscodingMaxAudioChannels", "2");
-            nextUrl = parsed.toString();
-          }
-        } catch {
-          // keep original URL
-        }
+        const nextMediaSourceId = info.mediaSource.id || entry.mediaSourceId || "";
+        const nextUrl = buildMobilePlayableUrl(info.streamUrl);
+        const nextSubs = collectMobileSubtitles(info, entry.itemId, nextMediaSourceId);
+        const nextSubIdx = pickPreferredSubtitleIndex(
+          nextSubs,
+          settings.player.preferredSubLang,
+          entry.subtitleStreamIndex ?? info.mediaSource.defaultSubtitleStreamIndex,
+        );
+
+        pendingStartPosRef.current = (entry.startPositionTicks ?? 0) / 10_000_000;
         initialSeekDoneRef.current = false;
+        watchedMarkedItemRef.current = null;
         setPlaylistIndex(nextIndex);
         setActiveItemId(entry.itemId);
-        setActiveMediaSourceId(info.mediaSource.id);
+        setActiveMediaSourceId(nextMediaSourceId);
         setActivePlaySessionId(info.playSessionId);
         setTitle(entry.title);
         setSubTitle(entry.subTitle);
+        setCurrentTime(pendingStartPosRef.current);
+        setDuration(0);
         setStreamUrl(nextUrl);
-        setSubtitleTracks(info.externalSubtitles);
-        setActiveSubtitleIndex(info.externalSubtitles[0]?.streamIndex ?? null);
+        setSubtitleTracks(nextSubs);
+        setActiveSubtitleIndex(nextSubIdx);
         setErrorMessage(null);
       } catch (err) {
         setErrorMessage(err instanceof Error ? err.message : "切换剧集失败");
       }
     },
-    [session.playlistQueue, showHud],
+    [
+      activeItemId,
+      activeMediaSourceId,
+      activePlaySessionId,
+      session.playlistQueue,
+      settings.player.preferredSubLang,
+      showHud,
+    ],
   );
 
   // Load & parse active subtitle track
@@ -390,99 +497,124 @@ export const MobileVideoPlayer: React.FC<MobileVideoPlayerProps> = ({
     };
   }, [activeItemId, session.year, subTitle, title]);
 
-  // 60fps Canvas Danmaku renderer synced to video.currentTime
+  // Fetch Intro / Outro / Recap segments from Emby/Jellyfin markers & public DBs
   useEffect(() => {
-    const canvas = danmakuCanvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
+    setMediaSegments([]);
+    setDismissedSegmentKeys({});
+    autoSkippedSegmentKeysRef.current.clear();
 
-    if (!danmakuEnabled || danmakuComments.length === 0) {
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
-      return;
-    }
+    if (!activeItemId || !skipFeatureEnabled) return undefined;
 
-    let rafId = 0;
-    const SCROLL_DURATION = 9.0; // seconds across screen
-    const FIXED_DURATION = 4.5; // top/bottom fixed duration
+    let cancelled = false;
+    void embyApi
+      .getMediaSegments({
+        itemId: activeItemId,
+        durationSeconds: duration > 10 ? duration : undefined,
+        useOnlineDb: skipUseOnlineDb,
+      })
+      .then((res) => {
+        if (!cancelled && res && Array.isArray(res.segments)) {
+          setMediaSegments(res.segments);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setMediaSegments([]);
+        }
+      });
 
-    const renderFrame = () => {
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      const width = window.innerWidth;
-      const height = window.innerHeight;
-      if (canvas.width !== Math.floor(width * dpr) || canvas.height !== Math.floor(height * dpr)) {
-        canvas.width = Math.floor(width * dpr);
-        canvas.height = Math.floor(height * dpr);
-      }
+    return () => {
+      cancelled = true;
+    };
+  }, [activeItemId, skipFeatureEnabled, skipUseOnlineDb]);
 
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      ctx.clearRect(0, 0, width, height);
+  const activeMediaSegment = useMemo(() => {
+    if (!skipFeatureEnabled || mediaSegments.length === 0) return null;
+    const seg = findActiveMediaSegment(mediaSegments, currentTime);
+    if (!seg) return null;
+    const mode =
+      seg.kind === "outro" || seg.kind === "preview"
+        ? skipOutroMode
+        : skipIntroMode;
+    if (mode === "off") return null;
+    return seg;
+  }, [
+    currentTime,
+    mediaSegments,
+    skipFeatureEnabled,
+    skipIntroMode,
+    skipOutroMode,
+  ]);
+
+  const executeSkipSegment = useCallback(
+    (seg: MediaSegment, isAuto: boolean) => {
+      const segKey = `${activeItemId}:${seg.kind}:${Math.round(seg.startSeconds)}`;
+      setDismissedSegmentKeys((prev) => ({ ...prev, [segKey]: true }));
+      autoSkippedSegmentKeysRef.current.add(segKey);
 
       const v = videoRef.current;
-      const t = v ? v.currentTime : currentTime;
-      const fontSize = Math.max(16, Math.min(24, Math.round(height * 0.036)));
-      const lineHeight = fontSize + 8;
-      const maxScrollLanes = Math.max(4, Math.floor((height * 0.62) / lineHeight));
+      const safeDur = (v && Number.isFinite(v.duration) ? v.duration : 0) || duration;
+      const queueLen = session.playlistQueue?.length ?? 0;
+      const canJumpNextEp =
+        seg.kind === "outro" &&
+        queueLen > 1 &&
+        playlistIndex < queueLen - 1 &&
+        (safeDur <= 0 || seg.endSeconds >= safeDur - 8);
 
-      ctx.font = `600 ${fontSize}px -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif`;
-      ctx.textBaseline = "top";
-      ctx.lineWidth = 3;
-      ctx.strokeStyle = "rgba(0,0,0,0.82)";
-
-      // Binary search for first comment that could still be visible
-      const minTime = t - SCROLL_DURATION;
-      let lo = 0;
-      let hi = danmakuComments.length;
-      while (lo < hi) {
-        const mid = (lo + hi) >> 1;
-        if (danmakuComments[mid].timeSeconds < minTime) lo = mid + 1;
-        else hi = mid;
+      const sourceTag = formatSegmentSourceLabel(seg.source);
+      if (canJumpNextEp) {
+        void switchEpisode(playlistIndex + 1);
+        showHud(
+          isAuto
+            ? `已自动跳过${seg.label} · 切换下一集 (${sourceTag})`
+            : `跳过${seg.label} · 正在切换下一集`,
+          2200,
+        );
+        return;
       }
 
-      let drawn = 0;
-      const MAX_VISIBLE = 60;
-      for (let i = lo; i < danmakuComments.length && drawn < MAX_VISIBLE; i++) {
-        const c = danmakuComments[i];
-        if (c.timeSeconds > t) break;
-        const elapsed = t - c.timeSeconds;
-
-        if (c.mode === "top" || c.mode === "bottom") {
-          if (elapsed > FIXED_DURATION) continue;
-          const textW = ctx.measureText(c.text).width;
-          const x = (width - textW) / 2;
-          const lane = i % 4;
-          const y =
-            c.mode === "top"
-              ? 48 + lane * lineHeight
-              : height - 110 - lane * lineHeight;
-          ctx.fillStyle = c.colorHex || "#FFFFFF";
-          ctx.strokeText(c.text, x, y);
-          ctx.fillText(c.text, x, y);
-          drawn++;
-        } else {
-          if (elapsed > SCROLL_DURATION) continue;
-          const textW = ctx.measureText(c.text).width;
-          const progress = elapsed / SCROLL_DURATION;
-          const x = width - progress * (width + textW);
-          const lane = i % maxScrollLanes;
-          const y = 36 + lane * lineHeight;
-          ctx.fillStyle = c.colorHex || "#FFFFFF";
-          ctx.strokeText(c.text, x, y);
-          ctx.fillText(c.text, x, y);
-          drawn++;
-        }
+      const targetSec =
+        safeDur > 2
+          ? Math.min(seg.endSeconds, Math.max(0, safeDur - 0.5))
+          : seg.endSeconds;
+      if (v) {
+        v.currentTime = targetSec;
       }
+      setCurrentTime(targetSec);
+      showHud(
+        isAuto
+          ? `已自动跳过${seg.label} (${sourceTag})`
+          : `已跳过${seg.label} → ${formatTime(targetSec)}`,
+        2000,
+      );
+    },
+    [activeItemId, duration, playlistIndex, session.playlistQueue?.length, showHud, switchEpisode],
+  );
 
-      rafId = window.requestAnimationFrame(renderFrame);
-    };
-
-    rafId = window.requestAnimationFrame(renderFrame);
-    return () => window.cancelAnimationFrame(rafId);
-  }, [currentTime, danmakuComments, danmakuEnabled]);
-
-  // Report playing on mount & periodic progress every 10s
+  // Trigger auto-skip once per segment when mode is `"auto"`
   useEffect(() => {
-    const startTicks = Math.floor((session.startPositionSec || 0) * 10_000_000);
+    if (!activeMediaSegment || !activeItemId || isScrubbingRef.current || paused) return;
+    const mode =
+      activeMediaSegment.kind === "outro" || activeMediaSegment.kind === "preview"
+        ? skipOutroMode
+        : skipIntroMode;
+    if (mode !== "auto") return;
+
+    const segKey = `${activeItemId}:${activeMediaSegment.kind}:${Math.round(activeMediaSegment.startSeconds)}`;
+    if (autoSkippedSegmentKeysRef.current.has(segKey)) return;
+    executeSkipSegment(activeMediaSegment, true);
+  }, [
+    activeItemId,
+    activeMediaSegment,
+    executeSkipSegment,
+    paused,
+    skipIntroMode,
+    skipOutroMode,
+  ]);
+
+  // Report playing on item change & periodic progress every 10s (stable deps; no timer churn on volume drag)
+  useEffect(() => {
+    const startTicks = Math.floor((pendingStartPosRef.current || 0) * 10_000_000);
     void embyApi
       .reportPlaying({
         itemId: activeItemId,
@@ -490,8 +622,8 @@ export const MobileVideoPlayer: React.FC<MobileVideoPlayerProps> = ({
         playSessionId: activePlaySessionId,
         positionTicks: startTicks,
         isPaused: false,
-        volumeLevel: Math.round(volume * 100),
-        isMuted: muted,
+        volumeLevel: Math.round(volumeRef.current * 100),
+        isMuted: mutedRef.current,
       })
       .catch(() => undefined);
 
@@ -505,7 +637,7 @@ export const MobileVideoPlayer: React.FC<MobileVideoPlayerProps> = ({
           playSessionId: activePlaySessionId,
           positionTicks: Math.floor(v.currentTime * 10_000_000),
           isPaused: v.paused,
-          volumeLevel: Math.round(v.volume * 100),
+          volumeLevel: Math.round(volumeRef.current * 100),
           isMuted: v.muted,
           eventName: "TimeUpdate",
         })
@@ -513,7 +645,23 @@ export const MobileVideoPlayer: React.FC<MobileVideoPlayerProps> = ({
     }, 10_000);
 
     return () => window.clearInterval(timer);
-  }, [activeItemId, activeMediaSourceId, activePlaySessionId, muted, session.startPositionSec, volume]);
+  }, [activeItemId, activeMediaSourceId, activePlaySessionId]);
+
+  // Auto-mark item as watched on Emby once playback passes `settings.player.watchedThresholdPercent`
+  useEffect(() => {
+    if (
+      !activeItemId ||
+      duration <= 10 ||
+      watchedMarkedItemRef.current === activeItemId
+    ) {
+      return;
+    }
+    const percent = (currentTime / duration) * 100;
+    if (percent >= watchedThresholdPercent) {
+      watchedMarkedItemRef.current = activeItemId;
+      void embyApi.togglePlayed(activeItemId, true).catch(() => undefined);
+    }
+  }, [activeItemId, currentTime, duration, watchedThresholdPercent]);
 
   // External keyboard / mouse / presenter support
   useEffect(() => {
@@ -523,28 +671,27 @@ export const MobileVideoPlayer: React.FC<MobileVideoPlayerProps> = ({
         togglePlayPause();
       } else if (e.key === "ArrowLeft" || e.key === "PageUp") {
         e.preventDefault();
-        seekBy(-10);
+        seekBy(-seekBackwardSeconds);
       } else if (e.key === "ArrowRight" || e.key === "PageDown") {
         e.preventDefault();
-        seekBy(10);
+        seekBy(seekForwardSeconds);
+      } else if (e.key.toLowerCase() === "s" && activeMediaSegment) {
+        e.preventDefault();
+        executeSkipSegment(activeMediaSegment, false);
       } else if (e.key === "ArrowUp") {
         e.preventDefault();
-        const v = videoRef.current;
-        if (v) {
-          const next = Math.min(1, v.volume + 0.1);
-          v.volume = next;
-          setVolume(next);
-          showHud(`音量 ${Math.round(next * 100)}%`);
-        }
+        const next = Math.min(1, volumeRef.current + 0.1);
+        setVolume(next);
+        if (videoRef.current) videoRef.current.volume = next;
+        void mobileMediaApi.setVolume(next).catch(() => undefined);
+        showHud(`系统音量 ${Math.round(next * 100)}%`);
       } else if (e.key === "ArrowDown") {
         e.preventDefault();
-        const v = videoRef.current;
-        if (v) {
-          const next = Math.max(0, v.volume - 0.1);
-          v.volume = next;
-          setVolume(next);
-          showHud(`音量 ${Math.round(next * 100)}%`);
-        }
+        const next = Math.max(0, volumeRef.current - 0.1);
+        setVolume(next);
+        if (videoRef.current) videoRef.current.volume = next;
+        void mobileMediaApi.setVolume(next).catch(() => undefined);
+        showHud(`系统音量 ${Math.round(next * 100)}%`);
       } else if (e.key === "Escape") {
         e.preventDefault();
         handleExit();
@@ -558,7 +705,18 @@ export const MobileVideoPlayer: React.FC<MobileVideoPlayerProps> = ({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [handleExit, resetTransform, seekBy, showHud, toggleMute, togglePlayPause]);
+  }, [
+    activeMediaSegment,
+    executeSkipSegment,
+    handleExit,
+    resetTransform,
+    seekBackwardSeconds,
+    seekBy,
+    seekForwardSeconds,
+    showHud,
+    toggleMute,
+    togglePlayPause,
+  ]);
 
   useEffect(() => {
     resetOsdTimer();
@@ -566,6 +724,7 @@ export const MobileVideoPlayer: React.FC<MobileVideoPlayerProps> = ({
       if (osdTimerRef.current) window.clearTimeout(osdTimerRef.current);
       if (hudTimerRef.current) window.clearTimeout(hudTimerRef.current);
       if (longPressTimerRef.current) window.clearTimeout(longPressTimerRef.current);
+      if (singleTapTimerRef.current) window.clearTimeout(singleTapTimerRef.current);
     };
   }, [resetOsdTimer]);
 
@@ -600,7 +759,7 @@ export const MobileVideoPlayer: React.FC<MobileVideoPlayerProps> = ({
       longPressTimerRef.current = window.setTimeout(() => {
         if (!gestureRef.current.moved && videoRef.current && !videoRef.current.paused) {
           savedSpeedRef.current = videoRef.current.playbackRate;
-          videoRef.current.playbackRate = 2.0;
+          videoRef.current.playbackRate = longPressSpeed;
           setLongPressActive(true);
         }
       }, 450);
@@ -639,6 +798,7 @@ export const MobileVideoPlayer: React.FC<MobileVideoPlayerProps> = ({
       }
       if (Math.abs(dx) > Math.abs(dy)) {
         g.mode = "seek";
+        isScrubbingRef.current = true;
       } else if (g.startX < width * 0.5) {
         g.mode = "brightness";
       } else {
@@ -650,6 +810,7 @@ export const MobileVideoPlayer: React.FC<MobileVideoPlayerProps> = ({
       const deltaSec = (dx / width) * 180;
       const maxDur = videoRef.current?.duration || duration || 0;
       g.seekTarget = Math.max(0, Math.min(maxDur, g.startTime + deltaSec));
+      setScrubPreviewTime(g.seekTarget);
       showHud(
         `${deltaSec >= 0 ? "快进" : "快退"} ${formatTime(g.seekTarget)} / ${formatTime(maxDur)}`,
         800,
@@ -697,23 +858,45 @@ export const MobileVideoPlayer: React.FC<MobileVideoPlayerProps> = ({
     if (g.mode === "seek" && videoRef.current) {
       videoRef.current.currentTime = g.seekTarget;
       setCurrentTime(g.seekTarget);
+      setScrubPreviewTime(null);
+      isScrubbingRef.current = false;
       g.mode = "none";
       return;
     }
 
     if (!g.moved && g.mode === "none") {
       const now = Date.now();
-      if (now - lastTapRef.current < 280) {
-        lastTapRef.current = 0;
-        togglePlayPause();
-      } else {
-        lastTapRef.current = now;
-        if (osdVisible) {
-          setOsdVisible(false);
-          setSpeedMenuOpen(false);
-        } else {
-          resetOsdTimer();
+      const tapX = g.startX;
+      const width = window.innerWidth || 1;
+      if (now - lastTapRef.current.time < 280) {
+        if (singleTapTimerRef.current) {
+          window.clearTimeout(singleTapTimerRef.current);
+          singleTapTimerRef.current = null;
         }
+        lastTapRef.current = { time: 0, x: 0 };
+        const ratio = tapX / width;
+        if (ratio < 0.35) {
+          seekBy(-seekBackwardSeconds);
+        } else if (ratio > 0.65) {
+          seekBy(seekForwardSeconds);
+        } else {
+          togglePlayPause();
+        }
+      } else {
+        lastTapRef.current = { time: now, x: tapX };
+        if (singleTapTimerRef.current) {
+          window.clearTimeout(singleTapTimerRef.current);
+        }
+        singleTapTimerRef.current = window.setTimeout(() => {
+          singleTapTimerRef.current = null;
+          if (osdVisible) {
+            setOsdVisible(false);
+            setSpeedMenuOpen(false);
+            setSubtitleMenuOpen(false);
+          } else {
+            resetOsdTimer();
+          }
+        }, 240);
       }
     }
 
@@ -723,6 +906,25 @@ export const MobileVideoPlayer: React.FC<MobileVideoPlayerProps> = ({
   const hasPlaylist = Boolean(session.playlistQueue && session.playlistQueue.length > 1);
   const canPrev = hasPlaylist && playlistIndex > 0;
   const canNext = Boolean(session.playlistQueue && playlistIndex < session.playlistQueue.length - 1);
+  const displayedTime = scrubPreviewTime ?? currentTime;
+
+  const activeSegmentKey = activeMediaSegment
+    ? `${activeItemId}:${activeMediaSegment.kind}:${Math.round(activeMediaSegment.startSeconds)}`
+    : "";
+  const showSkipSegmentPill = Boolean(
+    activeMediaSegment &&
+      !errorMessage &&
+      !dismissedSegmentKeys[activeSegmentKey] &&
+      ((activeMediaSegment.kind === "outro" || activeMediaSegment.kind === "preview"
+        ? skipOutroMode
+        : skipIntroMode) === "prompt"),
+  );
+  const skipOutroWillJumpNext = Boolean(
+    activeMediaSegment &&
+      activeMediaSegment.kind === "outro" &&
+      canNext &&
+      (duration <= 0 || activeMediaSegment.endSeconds >= duration - 8),
+  );
   const fitClass =
     fitMode === "cover"
       ? "object-cover"
@@ -761,33 +963,67 @@ export const MobileVideoPlayer: React.FC<MobileVideoPlayerProps> = ({
           if (v.videoWidth > 0 && v.videoHeight > 0) {
             setVideoSize({ w: v.videoWidth, h: v.videoHeight });
           }
-          if (!initialSeekDoneRef.current && session.startPositionSec > 1) {
-            v.currentTime = session.startPositionSec;
+          if (!initialSeekDoneRef.current && pendingStartPosRef.current > 1) {
+            v.currentTime = pendingStartPosRef.current;
             initialSeekDoneRef.current = true;
           }
           v.playbackRate = speed;
+          tryAutoPlay(v);
         }}
-        onTimeUpdate={(e) => {
+        onCanPlay={(e) => {
+          setBuffering(false);
+          tryAutoPlay(e.currentTarget);
+        }}
+        onWaiting={() => setBuffering(true)}
+        onSeeking={() => setIsSeeking(true)}
+        onSeeked={(e) => {
+          setIsSeeking(false);
           setCurrentTime(e.currentTarget.currentTime);
         }}
+        onTimeUpdate={(e) => {
+          if (!isScrubbingRef.current) {
+            setCurrentTime(e.currentTarget.currentTime);
+          }
+        }}
         onPlay={() => setPaused(false)}
+        onPlaying={() => {
+          setPaused(false);
+          setBuffering(false);
+        }}
         onPause={() => setPaused(true)}
+        onEnded={() => {
+          setPaused(true);
+          if (canNext) {
+            void switchEpisode(playlistIndex + 1);
+          }
+        }}
         onError={() => {
+          setBuffering(false);
           setErrorMessage("当前视频流无法在移动端 WebView 内直接解码，请检查 Emby 转码设置或片源编码。");
         }}
       />
 
-      {/* Canvas Danmaku Layer */}
-      <canvas
-        ref={danmakuCanvasRef}
-        className="pointer-events-none fixed inset-0 z-[15] h-full w-full"
+      {/* Shared High-FPS Canvas Danmaku Layer (100% synced with desktop `settings.danmaku`) */}
+      <PlayerDanmakuCanvas
+        comments={danmakuComments}
+        settings={effectiveDanmakuSettings}
+        positionSeconds={currentTime}
+        paused={paused}
+        suspended={scrubPreviewTime !== null || isSeeking}
+        buffering={buffering}
+        playbackSpeed={longPressActive ? longPressSpeed : speed}
       />
 
-      {/* Styled ASS / VTT / SRT Subtitle Overlay */}
+      {/* Styled ASS / VTT / SRT Subtitle Overlay (honors ASS styles & `settings.subtitle` fallbacks) */}
       {(() => {
         const activeCues = getActiveSubtitleCues(subtitleCues, currentTime);
         if (activeCues.length === 0) return null;
         const vh = typeof window !== "undefined" ? window.innerHeight : 768;
+        const subSettings = settings.subtitle;
+        const defaultColor = argbHexToCss(subSettings.primaryColor, "#FFFFFF");
+        const defaultOutlineColor = argbHexToCss(subSettings.outlineColor, "rgba(0,0,0,0.92)");
+        const defaultScale = subSettings.scale || 1;
+        const defaultFontRatio = Math.max(0.028, Math.min(0.068, (subSettings.fontSize / 55) * 0.044));
         const bottomCues = activeCues.filter((c) => c.style.posXRatio == null && c.style.alignment <= 3);
         const middleCues = activeCues.filter((c) => c.style.posXRatio == null && c.style.alignment >= 4 && c.style.alignment <= 6);
         const topCues = activeCues.filter((c) => c.style.posXRatio == null && c.style.alignment >= 7);
@@ -795,9 +1031,12 @@ export const MobileVideoPlayer: React.FC<MobileVideoPlayerProps> = ({
 
         const renderCueSpan = (cue: SubtitleCue, key: string) => {
           const s = cue.style;
-          const fontPx = Math.max(15, Math.min(38, Math.round(vh * (s.fontSizeRatio ?? 0.044))));
-          const outlineColor = s.outlineColor || "rgba(0,0,0,0.92)";
-          const o = s.outlinePx ?? 2;
+          const fontPx = Math.max(
+            14,
+            Math.min(42, Math.round(vh * (s.fontSizeRatio ?? defaultFontRatio) * defaultScale)),
+          );
+          const outlineColor = s.outlineColor || defaultOutlineColor;
+          const o = s.outlinePx ?? Math.max(1, Math.min(4, subSettings.outlineSize || 2));
           const textAlign: React.CSSProperties["textAlign"] =
             s.alignment === 1 || s.alignment === 4 || s.alignment === 7
               ? "left"
@@ -807,14 +1046,15 @@ export const MobileVideoPlayer: React.FC<MobileVideoPlayerProps> = ({
           return (
             <div
               key={key}
+              data-no-i18n="true"
               className="max-w-[92vw] whitespace-pre-line leading-snug"
               style={{
-                color: s.color || "#FFFFFF",
+                color: s.color || defaultColor,
                 fontFamily: s.fontFamily
                   ? `"${s.fontFamily}", -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif`
-                  : '-apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif',
+                  : `"${subSettings.fontFamily}", -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif`,
                 fontSize: `${fontPx}px`,
-                fontWeight: s.bold ? 700 : 600,
+                fontWeight: (s.bold ?? subSettings.bold) ? 700 : 600,
                 fontStyle: s.italic ? "italic" : "normal",
                 textAlign,
                 textShadow: `${-o}px ${-o}px 0 ${outlineColor}, ${o}px ${-o}px 0 ${outlineColor}, ${-o}px ${o}px 0 ${outlineColor}, ${o}px ${o}px 0 ${outlineColor}, 0 2px 6px rgba(0,0,0,0.85)`,
@@ -858,11 +1098,53 @@ export const MobileVideoPlayer: React.FC<MobileVideoPlayerProps> = ({
         );
       })()}
 
-      {/* Long-Press 2x Speed Pill */}
+      {/* Long-Press Speed Boost Pill */}
       {longPressActive && (
         <div className="pointer-events-none fixed top-12 left-1/2 z-30 flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-black/75 px-4 py-1.5 text-sm font-medium text-white backdrop-blur-md">
           <FastForward className="h-4 w-4 text-sky-400" />
-          <span>2.0x 倍速播放中</span>
+          <span>{longPressSpeed.toFixed(1)}x 倍速播放中</span>
+        </div>
+      )}
+
+      {/* Floating Skip Intro / Outro / Recap Pill (stays visible & clickable even when OSD auto-hides) */}
+      {showSkipSegmentPill && activeMediaSegment && (
+        <div
+          data-osd-interactive="true"
+          onTouchStart={(e) => e.stopPropagation()}
+          onTouchMove={(e) => e.stopPropagation()}
+          onTouchEnd={(e) => e.stopPropagation()}
+          className={cn(
+            "fixed right-5 z-30 flex items-center overflow-hidden rounded-full border border-white/20 bg-[#12161C]/90 shadow-[0_10px_32px_rgba(0,0,0,0.62)] backdrop-blur-xl transition-all duration-200",
+            osdVisible
+              ? "bottom-[calc(7.75rem+env(safe-area-inset-bottom))]"
+              : "bottom-[calc(2rem+env(safe-area-inset-bottom))]",
+          )}
+        >
+          <button
+            type="button"
+            onClick={() => executeSkipSegment(activeMediaSegment, false)}
+            className="flex h-10 items-center gap-2 pl-4 pr-3.5 text-[13.5px] font-semibold text-[#F5F7FA] active:bg-white/15"
+          >
+            <SkipForward className="h-4 w-4 fill-current text-[#F5B82E]" />
+            <span>
+              {skipOutroWillJumpNext
+                ? "跳过片尾 · 下一集"
+                : `跳过${activeMediaSegment.label}`}
+            </span>
+          </button>
+          <button
+            type="button"
+            aria-label="忽略此次跳过提示"
+            onClick={() =>
+              setDismissedSegmentKeys((prev) => ({
+                ...prev,
+                [activeSegmentKey]: true,
+              }))
+            }
+            className="grid h-10 w-9 place-items-center border-l border-white/12 text-white/65 active:bg-white/15 active:text-white"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
         </div>
       )}
 
@@ -940,9 +1222,9 @@ export const MobileVideoPlayer: React.FC<MobileVideoPlayerProps> = ({
                       : "border-transparent bg-white/[0.04] text-white/80 active:bg-white/10",
                   )}
                 >
-                  <span className="truncate text-[13px] font-medium">{ep.title}</span>
+                  <span className="truncate text-[13px] font-medium" data-no-i18n="true">{ep.title}</span>
                   {ep.subTitle && (
-                    <span className="mt-0.5 truncate text-[11px] text-white/55">{ep.subTitle}</span>
+                    <span className="mt-0.5 truncate text-[11px] text-white/55" data-no-i18n="true">{ep.subTitle}</span>
                   )}
                 </button>
               );
@@ -998,7 +1280,7 @@ export const MobileVideoPlayer: React.FC<MobileVideoPlayerProps> = ({
             >
               <ArrowLeft className="h-5 w-5" />
             </button>
-            <div className="min-w-0">
+            <div className="min-w-0" data-no-i18n="true">
               <div className="truncate text-[16px] font-semibold text-white">{title}</div>
               {subTitle && <div className="truncate text-[12px] text-white/65">{subTitle}</div>}
             </div>
@@ -1046,18 +1328,44 @@ export const MobileVideoPlayer: React.FC<MobileVideoPlayerProps> = ({
           {/* Scrubber */}
           <div className="mb-3 flex items-center gap-3">
             <span className="w-12 text-right font-mono text-xs text-white/80">
-              {formatTime(currentTime)}
+              {formatTime(displayedTime)}
             </span>
             <input
               type="range"
               min={0}
               max={duration || 100}
               step={0.5}
-              value={Math.min(currentTime, duration || 100)}
+              value={Math.min(displayedTime, duration || 100)}
+              onPointerDown={() => {
+                isScrubbingRef.current = true;
+              }}
+              onTouchStart={() => {
+                isScrubbingRef.current = true;
+              }}
               onChange={(e) => {
                 const next = Number(e.target.value);
+                if (!isScrubbingRef.current) {
+                  isScrubbingRef.current = true;
+                }
+                setScrubPreviewTime(next);
+                resetOsdTimer();
+              }}
+              onPointerUp={(e) => {
+                if (!isScrubbingRef.current) return;
+                const next = Number(e.currentTarget.value);
+                setScrubPreviewTime(null);
                 setCurrentTime(next);
                 if (videoRef.current) videoRef.current.currentTime = next;
+                isScrubbingRef.current = false;
+                resetOsdTimer();
+              }}
+              onTouchEnd={(e) => {
+                if (!isScrubbingRef.current) return;
+                const next = Number(e.currentTarget.value);
+                setScrubPreviewTime(null);
+                setCurrentTime(next);
+                if (videoRef.current) videoRef.current.currentTime = next;
+                isScrubbingRef.current = false;
                 resetOsdTimer();
               }}
               className="h-1.5 flex-1 cursor-pointer accent-white"
@@ -1083,9 +1391,9 @@ export const MobileVideoPlayer: React.FC<MobileVideoPlayerProps> = ({
               )}
               <button
                 type="button"
-                onClick={() => seekBy(-10)}
+                onClick={() => seekBy(-seekBackwardSeconds)}
                 className="flex h-9 w-9 items-center justify-center rounded-full bg-white/10 text-white active:bg-white/25"
-                aria-label="快退 10 秒"
+                aria-label={`快退 ${seekBackwardSeconds} 秒`}
               >
                 <RotateCcw className="h-4 w-4" />
               </button>
@@ -1099,9 +1407,9 @@ export const MobileVideoPlayer: React.FC<MobileVideoPlayerProps> = ({
               </button>
               <button
                 type="button"
-                onClick={() => seekBy(10)}
+                onClick={() => seekBy(seekForwardSeconds)}
                 className="flex h-9 w-9 items-center justify-center rounded-full bg-white/10 text-white active:bg-white/25"
-                aria-label="快进 10 秒"
+                aria-label={`快进 ${seekForwardSeconds} 秒`}
               >
                 <RotateCw className="h-4 w-4" />
               </button>

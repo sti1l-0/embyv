@@ -13,6 +13,7 @@ import { SettingsPage } from "@/pages/Settings/SettingsPage";
 import { PlayerOsdView } from "@/pages/Player/PlayerOsdView";
 import { MobileVideoPlayer } from "@/pages/Player/MobileVideoPlayer";
 import { mobilePlayerBus, type MobilePlayerSession } from "@/lib/mobilePlayerBus";
+import { applyAppLanguage } from "@/lib/i18n";
 import { AppStoreProvider, useAppStore } from "@/stores/AppStore";
 
 const isDedicatedPlayerWindow =
@@ -37,8 +38,12 @@ const MainShell: React.FC = () => {
   }, []);
 
   const isEmbeddedPlayerActive = Boolean(
-    activePlayerSession && activePlayerSession.playerMode === "embedded_osd",
+    mobileSession || (activePlayerSession && activePlayerSession.playerMode === "embedded_osd"),
   );
+
+  useEffect(() => {
+    applyAppLanguage(settings.general.language);
+  }, [settings.general.language]);
 
   useEffect(() => {
     if (isDedicatedPlayerWindow) {

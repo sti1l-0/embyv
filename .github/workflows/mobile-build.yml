@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - mobile-ci-test
+      - mobile-audit-sync
   workflow_dispatch:
 
 jobs:

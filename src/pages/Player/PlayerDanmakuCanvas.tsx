@@ -387,11 +387,19 @@ export const PlayerDanmakuCanvas: React.FC<PlayerDanmakuCanvasProps> = ({
       }
     };
 
+    let clearedWhileSuspended = false;
     const renderFrame = (now: number) => {
       if (suspendedRef.current) {
+        if (!clearedWhileSuspended) {
+          ensureCanvasMetrics();
+          ctx.clearRect(0, 0, logicalW, logicalH);
+          needsResyncRef.current = true;
+          clearedWhileSuspended = true;
+        }
         rafId = window.requestAnimationFrame(renderFrame);
         return;
       }
+      clearedWhileSuspended = false;
       ensureCanvasMetrics();
       ctx.clearRect(0, 0, logicalW, logicalH);
 
