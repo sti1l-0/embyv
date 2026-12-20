@@ -86,13 +86,23 @@ jobs:
           set -euo pipefail
           PBXPROJ=$(find src-tauri/gen/apple -name "project.pbxproj" | head -n 1)
           echo "Patching $PBXPROJ to disable code signing..."
-          sed -i '' 's/CODE_SIGN_STYLE = Automatic;/CODE_SIGN_STYLE = Manual; CODE_SIGNING_ALLOWED = NO; CODE_SIGNING_REQUIRED = NO; CODE_SIGN_IDENTITY = "";/g' "$PBXPROJ"
+          python3 -c '
+          import pathlib, sys
+          p = pathlib.Path(sys.argv[1])
+          s = p.read_text()
+          inject = "buildSettings = {\n\t\t\t\tCODE_SIGNING_ALLOWED = NO;\n\t\t\t\tCODE_SIGNING_REQUIRED = NO;\n\t\t\t\tCODE_SIGN_IDENTITY = \"\";\n\t\t\t\tCODE_SIGN_STYLE = Manual;"
+          s = s.replace("buildSettings = {", inject)
+          p.write_text(s)
+          ' "$PBXPROJ"
 
       - name: Build unsigned iOS app via Tauri CLI
         run: |
           set -euo pipefail
           npx tauri ios build --ci --target aarch64 || true
-          APP_PATH=$(find src-tauri/gen/apple/build -name "*.app" -type d | head -n 1)
+          APP_PATH=$(find src-tauri/gen/apple ~/Library/Developer/Xcode/DerivedData -name "*.app" -type d 2>/dev/null | grep -i "release-iphoneos" | head -n 1 || true)
+          if [ -z "$APP_PATH" ]; then
+            APP_PATH=$(find src-tauri/gen/apple ~/Library/Developer/Xcode/DerivedData -name "*.app" -type d 2>/dev/null | head -n 1 || true)
+          fi
           if [ -z "$APP_PATH" ]; then
             echo "No .app bundle produced!"
             exit 1
