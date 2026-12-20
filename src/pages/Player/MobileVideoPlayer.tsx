@@ -2,14 +2,19 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
   FastForward,
-  Maximize,
+  Info,
+  ListVideo,
   Pause,
   Play,
   RotateCcw,
+  RotateCw,
+  Scaling,
   SkipBack,
   SkipForward,
   Sun,
   Volume2,
+  VolumeX,
+  X,
 } from "lucide-react";
 import { embyApi } from "@/services";
 import type { MobilePlayerSession } from "@/lib/mobilePlayerBus";
@@ -20,7 +25,15 @@ interface MobileVideoPlayerProps {
   onExit: () => void;
 }
 
+type FitMode = "contain" | "cover" | "fill";
+
 const SPEED_OPTIONS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3];
+const FIT_MODE_LABELS: Record<FitMode, string> = {
+  contain: "适应",
+  cover: "填充",
+  fill: "拉伸",
+};
+const FIT_MODE_ORDER: FitMode[] = ["contain", "cover", "fill"];
 
 function formatTime(sec: number): string {
   if (!Number.isFinite(sec) || sec < 0) return "00:00";
@@ -58,16 +71,21 @@ export const MobileVideoPlayer: React.FC<MobileVideoPlayerProps> = ({
   const [playlistIndex, setPlaylistIndex] = useState(session.initialPlaylistIndex ?? 0);
 
   const [paused, setPaused] = useState(false);
+  const [muted, setMuted] = useState(false);
   const [currentTime, setCurrentTime] = useState(session.startPositionSec || 0);
   const [duration, setDuration] = useState(session.durationSec || 0);
+  const [videoSize, setVideoSize] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
   const [speed, setSpeed] = useState(1);
   const [volume, setVolume] = useState(1);
-  const [brightness, setBrightness] = useState(1); // 0.25 .. 1.0 (software dim overlay)
+  const [brightness, setBrightness] = useState(1);
   const [scale, setScale] = useState(1);
   const [rotation, setRotation] = useState(0);
+  const [fitMode, setFitMode] = useState<FitMode>("contain");
 
   const [osdVisible, setOsdVisible] = useState(true);
   const [speedMenuOpen, setSpeedMenuOpen] = useState(false);
+  const [episodeDrawerOpen, setEpisodeDrawerOpen] = useState(false);
+  const [statsVisible, setStatsVisible] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [hudText, setHudText] = useState<string | null>(null);
   const [longPressActive, setLongPressActive] = useState(false);
@@ -79,7 +97,6 @@ export const MobileVideoPlayer: React.FC<MobileVideoPlayerProps> = ({
   const savedSpeedRef = useRef<number>(1);
   const initialSeekDoneRef = useRef<boolean>(false);
 
-  // Touch gesture tracking
   const gestureRef = useRef<{
     mode: "none" | "seek" | "brightness" | "volume" | "pinch";
     startX: number;
@@ -136,6 +153,15 @@ export const MobileVideoPlayer: React.FC<MobileVideoPlayerProps> = ({
     resetOsdTimer();
   }, [resetOsdTimer, showHud]);
 
+  const toggleMute = useCallback(() => {
+    const v = videoRef.current;
+    if (!v) return;
+    v.muted = !v.muted;
+    setMuted(v.muted);
+    showHud(v.muted ? "已静音" : "已取消静音", 900);
+    resetOsdTimer();
+  }, [resetOsdTimer, showHud]);
+
   const seekBy = useCallback(
     (delta: number) => {
       const v = videoRef.current;
@@ -145,15 +171,28 @@ export const MobileVideoPlayer: React.FC<MobileVideoPlayerProps> = ({
       v.currentTime = next;
       setCurrentTime(next);
       showHud(`${delta >= 0 ? "+" : ""}${delta}s · ${formatTime(next)}`);
+      resetOsdTimer();
     },
-    [duration, showHud],
+    [duration, resetOsdTimer, showHud],
   );
+
+  const cycleFitMode = useCallback(() => {
+    setFitMode((prev) => {
+      const idx = FIT_MODE_ORDER.indexOf(prev);
+      const next = FIT_MODE_ORDER[(idx + 1) % FIT_MODE_ORDER.length];
+      showHud(`画面模式：${FIT_MODE_LABELS[next]}`);
+      return next;
+    });
+    resetOsdTimer();
+  }, [resetOsdTimer, showHud]);
 
   const resetTransform = useCallback(() => {
     setScale(1);
     setRotation(0);
+    setFitMode("contain");
     showHud("画面已还原");
-  }, [showHud]);
+    resetOsdTimer();
+  }, [resetOsdTimer, showHud]);
 
   const handleExit = useCallback(() => {
     const v = videoRef.current;
@@ -176,6 +215,7 @@ export const MobileVideoPlayer: React.FC<MobileVideoPlayerProps> = ({
       const entry = queue[nextIndex];
       try {
         showHud(`正在切换：${entry.title}`, 2000);
+        setEpisodeDrawerOpen(false);
         const info = await embyApi.getPlaybackInfo({
           itemId: entry.itemId,
           mediaSourceId: entry.mediaSourceId,
@@ -183,7 +223,23 @@ export const MobileVideoPlayer: React.FC<MobileVideoPlayerProps> = ({
           subtitleStreamIndex: entry.subtitleStreamIndex,
           startTimeTicks: entry.startPositionTicks,
         });
-        const nextUrl = info.mediaSource.transcodingUrl || info.streamUrl;
+        let nextUrl = info.streamUrl;
+        try {
+          const parsed = new URL(nextUrl);
+          if (
+            !/\.(m3u8|mp4|mov|m4v)$/i.test(parsed.pathname) &&
+            /\/Videos\/[^/]+\/original\.[^/]+$/i.test(parsed.pathname)
+          ) {
+            parsed.pathname = parsed.pathname.replace(/\/original\.[^/]+$/i, "/master.m3u8");
+            parsed.searchParams.set("VideoCodec", "h264,hevc");
+            parsed.searchParams.set("AudioCodec", "aac,mp3");
+            parsed.searchParams.set("SegmentContainer", "mp4");
+            parsed.searchParams.set("TranscodingMaxAudioChannels", "2");
+            nextUrl = parsed.toString();
+          }
+        } catch {
+          // keep original URL
+        }
         initialSeekDoneRef.current = false;
         setPlaylistIndex(nextIndex);
         setActiveItemId(entry.itemId);
@@ -211,7 +267,7 @@ export const MobileVideoPlayer: React.FC<MobileVideoPlayerProps> = ({
         positionTicks: startTicks,
         isPaused: false,
         volumeLevel: Math.round(volume * 100),
-        isMuted: false,
+        isMuted: muted,
       })
       .catch(() => undefined);
 
@@ -233,9 +289,9 @@ export const MobileVideoPlayer: React.FC<MobileVideoPlayerProps> = ({
     }, 10_000);
 
     return () => window.clearInterval(timer);
-  }, [activeItemId, activeMediaSourceId, activePlaySessionId, session.startPositionSec, volume]);
+  }, [activeItemId, activeMediaSourceId, activePlaySessionId, muted, session.startPositionSec, volume]);
 
-  // External keyboard / mouse / presenter support (iPadOS & Android)
+  // External keyboard / mouse / presenter support
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === " " || e.key === "Enter") {
@@ -271,13 +327,15 @@ export const MobileVideoPlayer: React.FC<MobileVideoPlayerProps> = ({
       } else if (e.key === "0" || e.key.toLowerCase() === "r") {
         e.preventDefault();
         resetTransform();
+      } else if (e.key.toLowerCase() === "m") {
+        e.preventDefault();
+        toggleMute();
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [handleExit, resetTransform, seekBy, showHud, togglePlayPause]);
+  }, [handleExit, resetTransform, seekBy, showHud, toggleMute, togglePlayPause]);
 
-  // Cleanup timers on unmount
   useEffect(() => {
     resetOsdTimer();
     return () => {
@@ -287,7 +345,6 @@ export const MobileVideoPlayer: React.FC<MobileVideoPlayerProps> = ({
     };
   }, [resetOsdTimer]);
 
-  // Touch handlers
   const handleTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
     const g = gestureRef.current;
     g.moved = false;
@@ -316,7 +373,6 @@ export const MobileVideoPlayer: React.FC<MobileVideoPlayerProps> = ({
       g.startVolume = volume;
       g.seekTarget = g.startTime;
 
-      // Long-press anywhere (especially edges) -> 2x speed while held
       longPressTimerRef.current = window.setTimeout(() => {
         if (!gestureRef.current.moved && videoRef.current && !videoRef.current.paused) {
           savedSpeedRef.current = videoRef.current.playbackRate;
@@ -433,6 +489,12 @@ export const MobileVideoPlayer: React.FC<MobileVideoPlayerProps> = ({
   const hasPlaylist = Boolean(session.playlistQueue && session.playlistQueue.length > 1);
   const canPrev = hasPlaylist && playlistIndex > 0;
   const canNext = Boolean(session.playlistQueue && playlistIndex < session.playlistQueue.length - 1);
+  const fitClass =
+    fitMode === "cover"
+      ? "object-cover"
+      : fitMode === "fill"
+        ? "object-fill"
+        : "object-contain";
 
   return (
     <div
@@ -453,7 +515,7 @@ export const MobileVideoPlayer: React.FC<MobileVideoPlayerProps> = ({
         src={streamUrl}
         playsInline
         autoPlay
-        className="h-full w-full object-contain transition-transform duration-75"
+        className={cn("h-full w-full transition-transform duration-75", fitClass)}
         style={
           Math.abs(scale - 1) > 0.01 || Math.abs(rotation) > 0.5
             ? { transform: `scale(${scale}) rotate(${rotation}deg)` }
@@ -462,6 +524,9 @@ export const MobileVideoPlayer: React.FC<MobileVideoPlayerProps> = ({
         onLoadedMetadata={(e) => {
           const v = e.currentTarget;
           if (Number.isFinite(v.duration)) setDuration(v.duration);
+          if (v.videoWidth > 0 && v.videoHeight > 0) {
+            setVideoSize({ w: v.videoWidth, h: v.videoHeight });
+          }
           if (!initialSeekDoneRef.current && session.startPositionSec > 1) {
             v.currentTime = session.startPositionSec;
             initialSeekDoneRef.current = true;
@@ -503,11 +568,87 @@ export const MobileVideoPlayer: React.FC<MobileVideoPlayerProps> = ({
         </div>
       )}
 
+      {/* Stats Info Card */}
+      {statsVisible && (
+        <div
+          className="fixed top-[calc(4.5rem+env(safe-area-inset-top))] left-5 z-30 w-64 rounded-2xl border border-white/15 bg-[#0D131C]/85 p-3.5 text-xs text-white/85 shadow-2xl backdrop-blur-xl"
+          onTouchStart={(e) => e.stopPropagation()}
+          onTouchMove={(e) => e.stopPropagation()}
+          onTouchEnd={(e) => e.stopPropagation()}
+        >
+          <div className="mb-2 flex items-center justify-between font-semibold text-white">
+            <span>媒体播放信息</span>
+            <button
+              type="button"
+              onClick={() => setStatsVisible(false)}
+              className="rounded-full p-1 text-white/60 hover:bg-white/10 hover:text-white"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+          <div className="space-y-1 font-mono text-[11px] text-white/75">
+            <div>内核：移动端 WebView (HLS/fMP4)</div>
+            <div>分辨率：{videoSize.w > 0 ? `${videoSize.w} × ${videoSize.h}` : "检测中"}</div>
+            <div>倍速：{speed}x</div>
+            <div>画面：{FIT_MODE_LABELS[fitMode]} ({Math.round(scale * 100)}%)</div>
+            <div>进度：{formatTime(currentTime)} / {formatTime(duration)}</div>
+          </div>
+        </div>
+      )}
+
+      {/* Episode Drawer */}
+      {episodeDrawerOpen && session.playlistQueue && (
+        <div
+          className="fixed inset-y-0 right-0 z-40 flex w-80 max-w-[82vw] flex-col border-l border-white/12 bg-[#0D131C]/95 pt-[calc(1rem+env(safe-area-inset-top))] pb-[calc(1rem+env(safe-area-inset-bottom))] shadow-2xl backdrop-blur-xl"
+          onTouchStart={(e) => e.stopPropagation()}
+          onTouchMove={(e) => e.stopPropagation()}
+          onTouchEnd={(e) => e.stopPropagation()}
+        >
+          <div className="flex items-center justify-between border-b border-white/10 px-4 pb-3">
+            <span className="text-sm font-semibold text-white">
+              选集 ({playlistIndex + 1}/{session.playlistQueue.length})
+            </span>
+            <button
+              type="button"
+              onClick={() => setEpisodeDrawerOpen(false)}
+              className="flex h-8 w-8 items-center justify-center rounded-full bg-white/10 text-white"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+          <div className="flex-1 space-y-1.5 overflow-y-auto p-3">
+            {session.playlistQueue.map((ep, idx) => {
+              const active = idx === playlistIndex;
+              return (
+                <button
+                  key={ep.itemId}
+                  type="button"
+                  onClick={() => void switchEpisode(idx)}
+                  className={cn(
+                    "flex w-full flex-col rounded-xl border px-3.5 py-2.5 text-left transition",
+                    active
+                      ? "border-white/25 bg-white/15 text-white"
+                      : "border-transparent bg-white/[0.04] text-white/80 active:bg-white/10",
+                  )}
+                >
+                  <span className="truncate text-[13px] font-medium">{ep.title}</span>
+                  {ep.subTitle && (
+                    <span className="mt-0.5 truncate text-[11px] text-white/55">{ep.subTitle}</span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       {/* Error Overlay */}
       {errorMessage && (
         <div
           className="fixed inset-0 z-40 flex flex-col items-center justify-center gap-4 bg-black/85 p-6 text-center backdrop-blur-md"
           onTouchStart={(e) => e.stopPropagation()}
+          onTouchMove={(e) => e.stopPropagation()}
+          onTouchEnd={(e) => e.stopPropagation()}
         >
           <p className="max-w-md text-base text-white/90">{errorMessage}</p>
           <button
@@ -541,7 +682,7 @@ export const MobileVideoPlayer: React.FC<MobileVideoPlayerProps> = ({
             <button
               type="button"
               onClick={handleExit}
-              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white/10 text-white backdrop-blur-md active:bg-white/20"
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white/12 text-white backdrop-blur-md active:bg-white/25"
               aria-label="返回"
             >
               <ArrowLeft className="h-5 w-5" />
@@ -552,12 +693,12 @@ export const MobileVideoPlayer: React.FC<MobileVideoPlayerProps> = ({
             </div>
           </div>
 
-          <div className="relative flex items-center gap-2">
-            {(Math.abs(scale - 1) > 0.02 || Math.abs(rotation) > 1) && (
+          <div className="flex items-center gap-2">
+            {(Math.abs(scale - 1) > 0.02 || Math.abs(rotation) > 1 || fitMode !== "contain") && (
               <button
                 type="button"
                 onClick={resetTransform}
-                className="flex items-center gap-1 rounded-full bg-white/15 px-3 py-1.5 text-xs font-medium text-white backdrop-blur-md"
+                className="flex items-center gap-1 rounded-full bg-white/15 px-3 py-1.5 text-xs font-medium text-white backdrop-blur-md active:bg-white/25"
               >
                 <RotateCcw className="h-3.5 w-3.5" />
                 还原画面
@@ -566,35 +707,17 @@ export const MobileVideoPlayer: React.FC<MobileVideoPlayerProps> = ({
             <button
               type="button"
               onClick={() => {
-                setSpeedMenuOpen((prev) => !prev);
+                setStatsVisible((prev) => !prev);
                 resetOsdTimer();
               }}
-              className="rounded-full bg-white/15 px-3.5 py-1.5 text-xs font-semibold text-white backdrop-blur-md"
+              className={cn(
+                "flex h-9 w-9 items-center justify-center rounded-full backdrop-blur-md transition",
+                statsVisible ? "bg-white text-black" : "bg-white/12 text-white active:bg-white/25",
+              )}
+              aria-label="媒体信息"
             >
-              {speed}x
+              <Info className="h-4 w-4" />
             </button>
-            {speedMenuOpen && (
-              <div className="absolute top-11 right-0 flex flex-col gap-1 rounded-2xl border border-white/15 bg-[#121821]/95 p-1.5 shadow-2xl backdrop-blur-xl">
-                {SPEED_OPTIONS.map((opt) => (
-                  <button
-                    key={opt}
-                    type="button"
-                    onClick={() => {
-                      setSpeed(opt);
-                      if (videoRef.current) videoRef.current.playbackRate = opt;
-                      setSpeedMenuOpen(false);
-                      showHud(`倍速 ${opt}x`);
-                    }}
-                    className={cn(
-                      "rounded-xl px-4 py-1.5 text-xs font-medium",
-                      opt === speed ? "bg-white text-black" : "text-white/85 hover:bg-white/10",
-                    )}
-                  >
-                    {opt}x
-                  </button>
-                ))}
-              </div>
-            )}
           </div>
         </div>
 
@@ -633,18 +756,27 @@ export const MobileVideoPlayer: React.FC<MobileVideoPlayerProps> = ({
           </div>
 
           {/* Controls */}
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2">
+            {/* Left Playback Controls */}
             <div className="flex items-center gap-2">
               {canPrev && (
                 <button
                   type="button"
                   onClick={() => void switchEpisode(playlistIndex - 1)}
-                  className="flex h-10 w-10 items-center justify-center rounded-full bg-white/10 text-white active:bg-white/20"
+                  className="flex h-10 w-10 items-center justify-center rounded-full bg-white/12 text-white active:bg-white/25"
                   aria-label="上一集"
                 >
-                  <SkipBack className="h-5 w-5" />
+                  <SkipBack className="h-4 w-4" />
                 </button>
               )}
+              <button
+                type="button"
+                onClick={() => seekBy(-10)}
+                className="flex h-9 w-9 items-center justify-center rounded-full bg-white/10 text-white active:bg-white/25"
+                aria-label="快退 10 秒"
+              >
+                <RotateCcw className="h-4 w-4" />
+              </button>
               <button
                 type="button"
                 onClick={togglePlayPause}
@@ -653,37 +785,92 @@ export const MobileVideoPlayer: React.FC<MobileVideoPlayerProps> = ({
               >
                 {paused ? <Play className="h-5 w-5 fill-current" /> : <Pause className="h-5 w-5 fill-current" />}
               </button>
+              <button
+                type="button"
+                onClick={() => seekBy(10)}
+                className="flex h-9 w-9 items-center justify-center rounded-full bg-white/10 text-white active:bg-white/25"
+                aria-label="快进 10 秒"
+              >
+                <RotateCw className="h-4 w-4" />
+              </button>
               {canNext && (
                 <button
                   type="button"
                   onClick={() => void switchEpisode(playlistIndex + 1)}
-                  className="flex h-10 w-10 items-center justify-center rounded-full bg-white/10 text-white active:bg-white/20"
+                  className="flex h-10 w-10 items-center justify-center rounded-full bg-white/12 text-white active:bg-white/25"
                   aria-label="下一集"
                 >
-                  <SkipForward className="h-5 w-5" />
+                  <SkipForward className="h-4 w-4" />
                 </button>
               )}
+              <button
+                type="button"
+                onClick={toggleMute}
+                className="flex h-9 w-9 items-center justify-center rounded-full bg-white/10 text-white active:bg-white/25"
+                aria-label={muted ? "取消静音" : "静音"}
+              >
+                {muted ? <VolumeX className="h-4 w-4 text-white/60" /> : <Volume2 className="h-4 w-4" />}
+              </button>
             </div>
 
-            <div className="flex items-center gap-2">
+            {/* Right Utility Controls (Speed, Fit Mode, Episodes) */}
+            <div className="relative flex items-center gap-2">
+              <button
+                type="button"
+                onClick={cycleFitMode}
+                className="flex items-center gap-1 rounded-full bg-white/12 px-3 py-1.5 text-xs font-medium text-white backdrop-blur-md active:bg-white/25"
+              >
+                <Scaling className="h-3.5 w-3.5" />
+                <span>{FIT_MODE_LABELS[fitMode]}</span>
+              </button>
+
               <button
                 type="button"
                 onClick={() => {
-                  const v = videoRef.current;
-                  if (!v) return;
-                  if (document.fullscreenElement) {
-                    void document.exitFullscreen().catch(() => undefined);
-                  } else if (containerRef.current?.requestFullscreen) {
-                    void containerRef.current.requestFullscreen().catch(() => undefined);
-                  } else if ("webkitEnterFullscreen" in v) {
-                    (v as HTMLVideoElement & { webkitEnterFullscreen?: () => void }).webkitEnterFullscreen?.();
-                  }
+                  setSpeedMenuOpen((prev) => !prev);
+                  resetOsdTimer();
                 }}
-                className="flex h-10 w-10 items-center justify-center rounded-full bg-white/10 text-white active:bg-white/20"
-                aria-label="全屏"
+                className="rounded-full bg-white/12 px-3.5 py-1.5 text-xs font-semibold text-white backdrop-blur-md active:bg-white/25"
               >
-                <Maximize className="h-4 w-4" />
+                {speed}x
               </button>
+
+              {hasPlaylist && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEpisodeDrawerOpen(true);
+                    setSpeedMenuOpen(false);
+                  }}
+                  className="flex items-center gap-1 rounded-full bg-white/12 px-3 py-1.5 text-xs font-medium text-white backdrop-blur-md active:bg-white/25"
+                >
+                  <ListVideo className="h-3.5 w-3.5" />
+                  <span>选集</span>
+                </button>
+              )}
+
+              {speedMenuOpen && (
+                <div className="absolute right-0 bottom-12 flex flex-col gap-1 rounded-2xl border border-white/15 bg-[#121821]/95 p-1.5 shadow-2xl backdrop-blur-xl">
+                  {SPEED_OPTIONS.map((opt) => (
+                    <button
+                      key={opt}
+                      type="button"
+                      onClick={() => {
+                        setSpeed(opt);
+                        if (videoRef.current) videoRef.current.playbackRate = opt;
+                        setSpeedMenuOpen(false);
+                        showHud(`倍速 ${opt}x`);
+                      }}
+                      className={cn(
+                        "rounded-xl px-4 py-1.5 text-xs font-medium",
+                        opt === speed ? "bg-white text-black" : "text-white/85 active:bg-white/15",
+                      )}
+                    >
+                      {opt}x
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
         </div>
