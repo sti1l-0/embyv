@@ -1,6 +1,6 @@
 [package]
 name = "emby-mpv-desktop-client"
-version = "0.2.3"
+version = "0.3.0"
 description = "Embyv — Dark-theme Emby + mpv Desktop Media Client"
 authors = ["Embyv Team"]
 edition = "2021"
