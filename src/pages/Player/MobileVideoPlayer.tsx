@@ -117,6 +117,7 @@ export const MobileVideoPlayer: React.FC<MobileVideoPlayerProps> = ({
     ),
   );
   const [subtitleCues, setSubtitleCues] = useState<SubtitleCue[]>([]);
+  const [subtitleOffsetSec, setSubtitleOffsetSec] = useState<number>(0);
   const [subtitleMenuOpen, setSubtitleMenuOpen] = useState(false);
 
   // Danmaku state (synced with `settings.danmaku`)
@@ -157,10 +158,12 @@ export const MobileVideoPlayer: React.FC<MobileVideoPlayerProps> = ({
   const [statsVisible, setStatsVisible] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [hudText, setHudText] = useState<string | null>(null);
+  const [sideBarOverlay, setSideBarOverlay] = useState<"brightness" | "volume" | null>(null);
   const [longPressActive, setLongPressActive] = useState(false);
 
   const osdTimerRef = useRef<number | null>(null);
   const hudTimerRef = useRef<number | null>(null);
+  const sideBarTimerRef = useRef<number | null>(null);
   const lastTapRef = useRef<{ time: number; x: number }>({ time: 0, x: 0 });
   const singleTapTimerRef = useRef<number | null>(null);
   const longPressTimerRef = useRef<number | null>(null);
@@ -191,21 +194,25 @@ export const MobileVideoPlayer: React.FC<MobileVideoPlayerProps> = ({
     return () => window.removeEventListener("resize", onResize);
   }, []);
 
-  // High-precision subtitle clock (60ms polling directly from `video.currentTime`) to prevent
-  // subtitle drift after HLS seeks / skip-intro jumps (since `onTimeUpdate` fires only ~2-4Hz on iOS).
+  // Frame-accurate subtitle clock (`requestAnimationFrame` reading `video.currentTime` directly)
+  // Keeps subtitles tightly synced across seeks, skip-intro jumps, and 2.0x speed playback.
   useEffect(() => {
     if (subtitleCues.length === 0) return;
+    let rafId = 0;
     let lastSynced = -1;
-    const timer = window.setInterval(() => {
+    const tick = () => {
       const v = videoRef.current;
-      if (!v || isScrubbingRef.current || v.seeking) return;
-      const t = v.currentTime;
-      if (Math.abs(t - lastSynced) >= 0.04) {
-        lastSynced = t;
-        setSubtitleTime(t);
+      if (v && !isScrubbingRef.current && !v.seeking) {
+        const t = v.currentTime;
+        if (Math.abs(t - lastSynced) >= 0.025) {
+          lastSynced = t;
+          setSubtitleTime(t);
+        }
       }
-    }, 60);
-    return () => window.clearInterval(timer);
+      rafId = window.requestAnimationFrame(tick);
+    };
+    rafId = window.requestAnimationFrame(tick);
+    return () => window.cancelAnimationFrame(rafId);
   }, [subtitleCues.length]);
 
   // Compute exact rendered video rectangle inside the viewport (accounting for letterbox/pillarbox black bars)
@@ -308,6 +315,12 @@ export const MobileVideoPlayer: React.FC<MobileVideoPlayerProps> = ({
     setHudText(text);
     if (hudTimerRef.current) window.clearTimeout(hudTimerRef.current);
     hudTimerRef.current = window.setTimeout(() => setHudText(null), durationMs);
+  }, []);
+
+  const showSideBar = useCallback((kind: "brightness" | "volume", durationMs = 1000) => {
+    setSideBarOverlay(kind);
+    if (sideBarTimerRef.current) window.clearTimeout(sideBarTimerRef.current);
+    sideBarTimerRef.current = window.setTimeout(() => setSideBarOverlay(null), durationMs);
   }, []);
 
   const resetOsdTimer = useCallback(() => {
@@ -746,14 +759,14 @@ export const MobileVideoPlayer: React.FC<MobileVideoPlayerProps> = ({
         setVolume(next);
         if (videoRef.current) videoRef.current.volume = next;
         void mobileMediaApi.setVolume(next).catch(() => undefined);
-        showHud(`系统音量 ${Math.round(next * 100)}%`);
+        showSideBar("volume");
       } else if (e.key === "ArrowDown") {
         e.preventDefault();
         const next = Math.max(0, volumeRef.current - 0.1);
         setVolume(next);
         if (videoRef.current) videoRef.current.volume = next;
         void mobileMediaApi.setVolume(next).catch(() => undefined);
-        showHud(`系统音量 ${Math.round(next * 100)}%`);
+        showSideBar("volume");
       } else if (e.key === "Escape") {
         e.preventDefault();
         handleExit();
@@ -775,7 +788,7 @@ export const MobileVideoPlayer: React.FC<MobileVideoPlayerProps> = ({
     seekBackwardSeconds,
     seekBy,
     seekForwardSeconds,
-    showHud,
+    showSideBar,
     toggleMute,
     togglePlayPause,
   ]);
@@ -785,6 +798,7 @@ export const MobileVideoPlayer: React.FC<MobileVideoPlayerProps> = ({
     return () => {
       if (osdTimerRef.current) window.clearTimeout(osdTimerRef.current);
       if (hudTimerRef.current) window.clearTimeout(hudTimerRef.current);
+      if (sideBarTimerRef.current) window.clearTimeout(sideBarTimerRef.current);
       if (longPressTimerRef.current) window.clearTimeout(longPressTimerRef.current);
       if (singleTapTimerRef.current) window.clearTimeout(singleTapTimerRef.current);
     };
@@ -881,7 +895,7 @@ export const MobileVideoPlayer: React.FC<MobileVideoPlayerProps> = ({
       const delta = -dy / (height * 0.65);
       const nextB = Math.max(0.05, Math.min(1, g.startBrightness + delta));
       setBrightness(nextB);
-      showHud(`系统亮度 ${Math.round(nextB * 100)}%`, 800);
+      showSideBar("brightness");
       const now = Date.now();
       if (now - lastHwUpdateRef.current > 35) {
         lastHwUpdateRef.current = now;
@@ -892,7 +906,7 @@ export const MobileVideoPlayer: React.FC<MobileVideoPlayerProps> = ({
       const nextV = Math.max(0, Math.min(1, g.startVolume + delta));
       setVolume(nextV);
       if (videoRef.current) videoRef.current.volume = nextV;
-      showHud(`系统音量 ${Math.round(nextV * 100)}%`, 800);
+      showSideBar("volume");
       const now = Date.now();
       if (now - lastHwUpdateRef.current > 35) {
         lastHwUpdateRef.current = now;
@@ -938,9 +952,9 @@ export const MobileVideoPlayer: React.FC<MobileVideoPlayerProps> = ({
         }
         lastTapRef.current = { time: 0, x: 0 };
         const ratio = tapX / width;
-        if (ratio < 0.35) {
+        if (ratio < 0.1) {
           seekBy(-seekBackwardSeconds);
-        } else if (ratio > 0.65) {
+        } else if (ratio > 0.9) {
           seekBy(seekForwardSeconds);
         } else {
           togglePlayPause();
@@ -1083,7 +1097,8 @@ export const MobileVideoPlayer: React.FC<MobileVideoPlayerProps> = ({
 
       {/* Styled ASS / VTT / SRT Subtitle Overlay locked to the exact rendered video frame */}
       {!isSeeking && scrubPreviewTime === null && (() => {
-        const activeCues = getActiveSubtitleCues(subtitleCues, subtitleTime);
+        const effectiveSubTime = subtitleTime + subtitleOffsetSec;
+        const activeCues = getActiveSubtitleCues(subtitleCues, effectiveSubTime);
         if (activeCues.length === 0) return null;
         const subSettings = settings.subtitle;
         const defaultColor = argbHexToCss(subSettings.primaryColor, "#FFFFFF");
@@ -1097,7 +1112,7 @@ export const MobileVideoPlayer: React.FC<MobileVideoPlayerProps> = ({
         const topCues: SubtitleCue[] = [];
 
         for (const cue of activeCues) {
-          const pos = resolveCuePosition(cue, subtitleTime);
+          const pos = resolveCuePosition(cue, effectiveSubTime);
           if (pos) {
             positionedCues.push({ cue, xRatio: pos.xRatio, yRatio: pos.yRatio });
           } else if (cue.style.alignment >= 7) {
@@ -1123,6 +1138,7 @@ export const MobileVideoPlayer: React.FC<MobileVideoPlayerProps> = ({
               ),
             ),
           );
+          const fillColor = s.color || defaultColor;
           const outlineColor = s.outlineColor || defaultOutlineColor;
           const o = s.outlinePx ?? Math.max(1, Math.min(4, subSettings.outlineSize || 2));
           const textAlign: React.CSSProperties["textAlign"] =
@@ -1145,31 +1161,43 @@ export const MobileVideoPlayer: React.FC<MobileVideoPlayerProps> = ({
                     : undefined,
               }
             : {};
+          const sharedFontStyle: React.CSSProperties = {
+            fontFamily: s.fontFamily
+              ? `"${s.fontFamily}", -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif`
+              : `"${subSettings.fontFamily}", -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif`,
+            fontSize: `${fontPx}px`,
+            fontWeight: (s.bold ?? subSettings.bold) ? 700 : 600,
+            fontStyle: s.italic ? "italic" : "normal",
+            textAlign,
+            WebkitFontSmoothing: "antialiased",
+          };
           return (
             <div
               key={key}
               data-no-i18n="true"
               className={cn(
-                "leading-snug whitespace-pre-line",
-                positioned ? "whitespace-pre" : "max-w-[94%]",
+                "relative inline-block leading-snug",
+                positioned ? "whitespace-pre" : "max-w-[94%] whitespace-pre-line",
               )}
-              style={{
-                ...marginStyle,
-                color: s.color || defaultColor,
-                fontFamily: s.fontFamily
-                  ? `"${s.fontFamily}", -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif`
-                  : `"${subSettings.fontFamily}", -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif`,
-                fontSize: `${fontPx}px`,
-                fontWeight: (s.bold ?? subSettings.bold) ? 700 : 600,
-                fontStyle: s.italic ? "italic" : "normal",
-                textAlign,
-                textShadow:
-                  o > 0
-                    ? `${-o}px ${-o}px 0 ${outlineColor}, ${o}px ${-o}px 0 ${outlineColor}, ${-o}px ${o}px 0 ${outlineColor}, ${o}px ${o}px 0 ${outlineColor}, 0 2px 5px rgba(0,0,0,0.8)`
-                    : "0 1px 3px rgba(0,0,0,0.7)",
-              }}
+              style={{ ...marginStyle, ...sharedFontStyle }}
             >
-              {cue.text}
+              {/* Clean vector stroke underlay avoids WebKit subpixel color-fringing on rotated text */}
+              {o > 0 && (
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 select-none"
+                  style={{
+                    color: outlineColor,
+                    WebkitTextStroke: `${(o * 2).toFixed(1)}px ${outlineColor}`,
+                    strokeLinejoin: "round",
+                  }}
+                >
+                  {cue.text}
+                </span>
+              )}
+              <span className="relative" style={{ color: fillColor }}>
+                {cue.text}
+              </span>
             </div>
           );
         };
@@ -1216,6 +1244,8 @@ export const MobileVideoPlayer: React.FC<MobileVideoPlayerProps> = ({
                     top: `${yRatio * 100}%`,
                     transform: `${anchor}${rot}`,
                     transformOrigin: "center center",
+                    backfaceVisibility: "hidden",
+                    WebkitBackfaceVisibility: "hidden",
                   }}
                 >
                   {renderCueSpan(cue, `pos-inner-${idx}`, true)}
@@ -1276,11 +1306,45 @@ export const MobileVideoPlayer: React.FC<MobileVideoPlayerProps> = ({
         </div>
       )}
 
+      {/* Left Vertical Brightness Bar */}
+      {sideBarOverlay === "brightness" && (
+        <div className="pointer-events-none fixed top-1/2 left-5 z-30 flex -translate-y-1/2 flex-col items-center gap-2.5 rounded-full border border-white/15 bg-black/70 px-2.5 py-3.5 shadow-2xl backdrop-blur-xl">
+          <Sun className="h-4 w-4 text-amber-300" />
+          <div className="relative h-32 w-1.5 overflow-hidden rounded-full bg-white/20">
+            <div
+              className="absolute inset-x-0 bottom-0 rounded-full bg-amber-300 transition-[height] duration-75"
+              style={{ height: `${Math.round(brightness * 100)}%` }}
+            />
+          </div>
+          <span className="font-mono text-[11px] font-semibold text-white/90">
+            {Math.round(brightness * 100)}%
+          </span>
+        </div>
+      )}
+
+      {/* Right Vertical Volume Bar */}
+      {sideBarOverlay === "volume" && (
+        <div className="pointer-events-none fixed top-1/2 right-5 z-30 flex -translate-y-1/2 flex-col items-center gap-2.5 rounded-full border border-white/15 bg-black/70 px-2.5 py-3.5 shadow-2xl backdrop-blur-xl">
+          {muted || volume <= 0.01 ? (
+            <VolumeX className="h-4 w-4 text-white/65" />
+          ) : (
+            <Volume2 className="h-4 w-4 text-sky-300" />
+          )}
+          <div className="relative h-32 w-1.5 overflow-hidden rounded-full bg-white/20">
+            <div
+              className="absolute inset-x-0 bottom-0 rounded-full bg-sky-300 transition-[height] duration-75"
+              style={{ height: `${Math.round((muted ? 0 : volume) * 100)}%` }}
+            />
+          </div>
+          <span className="font-mono text-[11px] font-semibold text-white/90">
+            {Math.round((muted ? 0 : volume) * 100)}%
+          </span>
+        </div>
+      )}
+
       {/* Gesture HUD */}
       {hudText && !longPressActive && (
         <div className="pointer-events-none fixed top-1/2 left-1/2 z-30 flex -translate-x-1/2 -translate-y-1/2 items-center gap-2 rounded-2xl bg-black/75 px-5 py-3 text-base font-semibold text-white shadow-xl backdrop-blur-md">
-          {hudText.includes("亮度") && <Sun className="h-4 w-4 text-amber-300" />}
-          {hudText.includes("音量") && <Volume2 className="h-4 w-4 text-sky-300" />}
           <span>{hudText}</span>
         </div>
       )}
@@ -1645,7 +1709,34 @@ export const MobileVideoPlayer: React.FC<MobileVideoPlayerProps> = ({
               )}
 
               {subtitleMenuOpen && (
-                <div className="absolute right-0 bottom-12 max-h-64 w-56 overflow-y-auto rounded-2xl border border-white/15 bg-[#121821]/95 p-1.5 shadow-2xl backdrop-blur-xl">
+                <div className="absolute right-0 bottom-12 max-h-72 w-60 overflow-y-auto rounded-2xl border border-white/15 bg-[#121821]/95 p-1.5 shadow-2xl backdrop-blur-xl">
+                  {/* Subtitle Timing Offset Fine-Tuning */}
+                  <div className="mb-1.5 flex items-center justify-between gap-1 rounded-xl bg-white/[0.06] px-2.5 py-1.5 text-[11px] text-white/80">
+                    <span className="shrink-0">时间偏移</span>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => setSubtitleOffsetSec((prev) => Number((prev - 0.5).toFixed(1)))}
+                        className="rounded-md bg-white/12 px-1.5 py-0.5 font-mono text-white active:bg-white/25"
+                      >
+                        -0.5s
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSubtitleOffsetSec(0)}
+                        className="min-w-[40px] rounded-md px-1 py-0.5 text-center font-mono text-white/90 active:bg-white/15"
+                      >
+                        {subtitleOffsetSec > 0 ? `+${subtitleOffsetSec.toFixed(1)}s` : `${subtitleOffsetSec.toFixed(1)}s`}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSubtitleOffsetSec((prev) => Number((prev + 0.5).toFixed(1)))}
+                        className="rounded-md bg-white/12 px-1.5 py-0.5 font-mono text-white active:bg-white/25"
+                      >
+                        +0.5s
+                      </button>
+                    </div>
+                  </div>
                   <button
                     type="button"
                     onClick={() => {

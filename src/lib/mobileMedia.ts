@@ -24,9 +24,13 @@ export function buildMobilePlayableUrl(rawUrl: string): string {
     }
     if (/\/Videos\/[^/]+\/original\.[^/]+$/i.test(pathname)) {
       parsed.pathname = pathname.replace(/\/original\.[^/]+$/i, "/master.m3u8");
-      // Always start HLS timeline at 00:00 so `<video>.currentTime` stays 1:1 aligned with original subtitle timestamps.
+      // Always start HLS timeline at 00:00 and preserve original timestamps across FFmpeg seeks
+      // so `<video>.currentTime` stays locked to external/embedded ASS subtitle timestamps.
       parsed.searchParams.delete("StartTimeTicks");
       parsed.searchParams.delete("startTimeTicks");
+      if (!parsed.searchParams.has("CopyTimestamps")) {
+        parsed.searchParams.set("CopyTimestamps", "true");
+      }
       if (!parsed.searchParams.has("VideoCodec")) {
         parsed.searchParams.set("VideoCodec", "h264,hevc");
       }
