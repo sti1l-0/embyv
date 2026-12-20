@@ -58,8 +58,10 @@ export const mpvApi = {
       let rawStreamUrl = request.streamUrl;
       let mediaSourceId = request.mediaSourceId;
       let playSessionId = request.playSessionId ?? `mobile-${Date.now()}`;
+      let externalSubtitles = request.externalSubtitles ?? [];
+      let defaultSubtitleIndex = request.subtitleStreamIndex ?? null;
 
-      if (!rawStreamUrl) {
+      if (!rawStreamUrl || externalSubtitles.length === 0) {
         const info = await embyApi.getPlaybackInfo({
           itemId: request.itemId,
           mediaSourceId: request.mediaSourceId || undefined,
@@ -67,9 +69,47 @@ export const mpvApi = {
           subtitleStreamIndex: request.subtitleStreamIndex,
           startTimeTicks: request.startPositionTicks,
         });
-        rawStreamUrl = info.streamUrl;
+        if (!rawStreamUrl) {
+          rawStreamUrl = info.streamUrl;
+        }
         mediaSourceId = info.mediaSource.id || mediaSourceId;
         playSessionId = info.playSessionId || playSessionId;
+
+        // Collect both external subtitles and embedded text subtitles as Emby WebVTT URLs
+        const seen = new Set<number>();
+        const merged = [...info.externalSubtitles];
+        merged.forEach((s) => seen.add(s.streamIndex));
+        try {
+          const parsedBase = new URL(info.streamUrl);
+          const apiKey = parsedBase.searchParams.get("api_key") ?? "";
+          const prefixMatch = parsedBase.pathname.match(/^(.*)\/Videos\//i);
+          const basePrefix = prefixMatch ? prefixMatch[1] : "";
+          for (const st of info.mediaSource.mediaStreams) {
+            if (
+              st.type === "Subtitle" &&
+              !seen.has(st.index) &&
+              st.codec &&
+              !/pgs|dvd|vobsub|hdmv|dvb/i.test(st.codec)
+            ) {
+              const vttUrl = `${parsedBase.origin}${basePrefix}/Videos/${encodeURIComponent(request.itemId)}/${encodeURIComponent(mediaSourceId)}/Subtitles/${st.index}/Stream.vtt${apiKey ? `?api_key=${encodeURIComponent(apiKey)}` : ""}`;
+              merged.push({
+                streamIndex: st.index,
+                title: st.displayTitle || st.title || st.language || `字幕 #${st.index}`,
+                language: st.language,
+                codec: st.codec,
+                url: vttUrl,
+                isForced: st.isForced,
+              });
+              seen.add(st.index);
+            }
+          }
+        } catch {
+          // ignore URL parse errors
+        }
+        externalSubtitles = merged;
+        if (defaultSubtitleIndex === null && info.mediaSource.defaultSubtitleStreamIndex != null) {
+          defaultSubtitleIndex = info.mediaSource.defaultSubtitleStreamIndex;
+        }
       }
 
       const streamUrl = buildMobilePlayableUrl(rawStreamUrl);
@@ -83,8 +123,11 @@ export const mpvApi = {
         streamUrl,
         title: request.title,
         subTitle: request.subTitle,
+        year: request.year,
         startPositionSec: (request.startPositionTicks ?? 0) / 10_000_000,
         durationSec: request.durationTicks ? request.durationTicks / 10_000_000 : undefined,
+        externalSubtitles,
+        defaultSubtitleIndex,
         playlistQueue: request.playlistQueue,
         initialPlaylistIndex: request.initialPlaylistIndex,
       });

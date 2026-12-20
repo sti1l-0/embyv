@@ -4,6 +4,7 @@ import {
   FastForward,
   Info,
   ListVideo,
+  MessageSquareText,
   Pause,
   Play,
   RotateCcw,
@@ -11,14 +12,21 @@ import {
   Scaling,
   SkipBack,
   SkipForward,
+  Subtitles,
   Sun,
   Volume2,
   VolumeX,
   X,
 } from "lucide-react";
-import { embyApi } from "@/services";
+import { danmakuApi, embyApi } from "@/services";
 import type { MobilePlayerSession } from "@/lib/mobilePlayerBus";
+import {
+  getActiveSubtitleLines,
+  parseSubtitleText,
+  type SubtitleCue,
+} from "@/lib/mobileSubtitles";
 import { cn } from "@/lib/format";
+import type { DanmakuComment, ExternalSubtitleTrack } from "@/types";
 
 interface MobileVideoPlayerProps {
   session: MobilePlayerSession;
@@ -61,6 +69,7 @@ export const MobileVideoPlayer: React.FC<MobileVideoPlayerProps> = ({
 }) => {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const danmakuCanvasRef = useRef<HTMLCanvasElement | null>(null);
 
   const [streamUrl, setStreamUrl] = useState(session.streamUrl);
   const [title, setTitle] = useState(session.title);
@@ -69,6 +78,22 @@ export const MobileVideoPlayer: React.FC<MobileVideoPlayerProps> = ({
   const [activeMediaSourceId, setActiveMediaSourceId] = useState(session.mediaSourceId);
   const [activePlaySessionId, setActivePlaySessionId] = useState(session.playSessionId);
   const [playlistIndex, setPlaylistIndex] = useState(session.initialPlaylistIndex ?? 0);
+
+  // Subtitles state
+  const [subtitleTracks, setSubtitleTracks] = useState<ExternalSubtitleTrack[]>(
+    session.externalSubtitles ?? [],
+  );
+  const [activeSubtitleIndex, setActiveSubtitleIndex] = useState<number | null>(() => {
+    if (session.defaultSubtitleIndex != null) return session.defaultSubtitleIndex;
+    return session.externalSubtitles?.[0]?.streamIndex ?? null;
+  });
+  const [subtitleCues, setSubtitleCues] = useState<SubtitleCue[]>([]);
+  const [subtitleMenuOpen, setSubtitleMenuOpen] = useState(false);
+
+  // Danmaku state
+  const [danmakuEnabled, setDanmakuEnabled] = useState(true);
+  const [danmakuComments, setDanmakuComments] = useState<DanmakuComment[]>([]);
+  const [danmakuStatus, setDanmakuStatus] = useState<string>("匹配中...");
 
   const [paused, setPaused] = useState(false);
   const [muted, setMuted] = useState(false);
@@ -137,6 +162,7 @@ export const MobileVideoPlayer: React.FC<MobileVideoPlayerProps> = ({
     osdTimerRef.current = window.setTimeout(() => {
       setOsdVisible(false);
       setSpeedMenuOpen(false);
+      setSubtitleMenuOpen(false);
     }, 3500);
   }, []);
 
@@ -248,6 +274,8 @@ export const MobileVideoPlayer: React.FC<MobileVideoPlayerProps> = ({
         setTitle(entry.title);
         setSubTitle(entry.subTitle);
         setStreamUrl(nextUrl);
+        setSubtitleTracks(info.externalSubtitles);
+        setActiveSubtitleIndex(info.externalSubtitles[0]?.streamIndex ?? null);
         setErrorMessage(null);
       } catch (err) {
         setErrorMessage(err instanceof Error ? err.message : "切换剧集失败");
@@ -255,6 +283,166 @@ export const MobileVideoPlayer: React.FC<MobileVideoPlayerProps> = ({
     },
     [session.playlistQueue, showHud],
   );
+
+  // Load & parse active subtitle track
+  useEffect(() => {
+    if (activeSubtitleIndex === null) {
+      setSubtitleCues([]);
+      return;
+    }
+    const track = subtitleTracks.find((t) => t.streamIndex === activeSubtitleIndex);
+    if (!track || !track.url) {
+      setSubtitleCues([]);
+      return;
+    }
+
+    let cancelled = false;
+    void (async () => {
+      try {
+        const res = await fetch(track.url);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const text = await res.text();
+        if (!cancelled) {
+          setSubtitleCues(parseSubtitleText(text));
+        }
+      } catch {
+        if (!cancelled) {
+          setSubtitleCues([]);
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activeSubtitleIndex, subtitleTracks]);
+
+  // Auto-match Danmaku via Rust danmaku engine
+  useEffect(() => {
+    let cancelled = false;
+    setDanmakuComments([]);
+    setDanmakuStatus("匹配弹幕中...");
+
+    void (async () => {
+      try {
+        const res = await danmakuApi.autoMatch({
+          fileName: subTitle ? `${title} ${subTitle}` : title,
+          title,
+          seriesName: title,
+          durationSeconds: duration > 0 ? Math.round(duration) : undefined,
+          generateAssForMpv: false,
+        });
+        if (cancelled) return;
+        if (res.matched && res.comments.length > 0) {
+          const sorted = [...res.comments].sort((a, b) => a.timeSeconds - b.timeSeconds);
+          setDanmakuComments(sorted);
+          setDanmakuStatus(`已加载 ${sorted.length} 条`);
+        } else {
+          setDanmakuComments([]);
+          setDanmakuStatus("未匹配到弹幕");
+        }
+      } catch {
+        if (!cancelled) {
+          setDanmakuComments([]);
+          setDanmakuStatus("弹幕加载失败");
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activeItemId, session.year, subTitle, title]);
+
+  // 60fps Canvas Danmaku renderer synced to video.currentTime
+  useEffect(() => {
+    const canvas = danmakuCanvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    if (!danmakuEnabled || danmakuComments.length === 0) {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      return;
+    }
+
+    let rafId = 0;
+    const SCROLL_DURATION = 9.0; // seconds across screen
+    const FIXED_DURATION = 4.5; // top/bottom fixed duration
+
+    const renderFrame = () => {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const width = window.innerWidth;
+      const height = window.innerHeight;
+      if (canvas.width !== Math.floor(width * dpr) || canvas.height !== Math.floor(height * dpr)) {
+        canvas.width = Math.floor(width * dpr);
+        canvas.height = Math.floor(height * dpr);
+      }
+
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, width, height);
+
+      const v = videoRef.current;
+      const t = v ? v.currentTime : currentTime;
+      const fontSize = Math.max(16, Math.min(24, Math.round(height * 0.036)));
+      const lineHeight = fontSize + 8;
+      const maxScrollLanes = Math.max(4, Math.floor((height * 0.62) / lineHeight));
+
+      ctx.font = `600 ${fontSize}px -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.textBaseline = "top";
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = "rgba(0,0,0,0.82)";
+
+      // Binary search for first comment that could still be visible
+      const minTime = t - SCROLL_DURATION;
+      let lo = 0;
+      let hi = danmakuComments.length;
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (danmakuComments[mid].timeSeconds < minTime) lo = mid + 1;
+        else hi = mid;
+      }
+
+      let drawn = 0;
+      const MAX_VISIBLE = 60;
+      for (let i = lo; i < danmakuComments.length && drawn < MAX_VISIBLE; i++) {
+        const c = danmakuComments[i];
+        if (c.timeSeconds > t) break;
+        const elapsed = t - c.timeSeconds;
+
+        if (c.mode === "top" || c.mode === "bottom") {
+          if (elapsed > FIXED_DURATION) continue;
+          const textW = ctx.measureText(c.text).width;
+          const x = (width - textW) / 2;
+          const lane = i % 4;
+          const y =
+            c.mode === "top"
+              ? 48 + lane * lineHeight
+              : height - 110 - lane * lineHeight;
+          ctx.fillStyle = c.colorHex || "#FFFFFF";
+          ctx.strokeText(c.text, x, y);
+          ctx.fillText(c.text, x, y);
+          drawn++;
+        } else {
+          if (elapsed > SCROLL_DURATION) continue;
+          const textW = ctx.measureText(c.text).width;
+          const progress = elapsed / SCROLL_DURATION;
+          const x = width - progress * (width + textW);
+          const lane = i % maxScrollLanes;
+          const y = 36 + lane * lineHeight;
+          ctx.fillStyle = c.colorHex || "#FFFFFF";
+          ctx.strokeText(c.text, x, y);
+          ctx.fillText(c.text, x, y);
+          drawn++;
+        }
+      }
+
+      rafId = window.requestAnimationFrame(renderFrame);
+    };
+
+    rafId = window.requestAnimationFrame(renderFrame);
+    return () => window.cancelAnimationFrame(rafId);
+  }, [currentTime, danmakuComments, danmakuEnabled]);
 
   // Report playing on mount & periodic progress every 10s
   useEffect(() => {
@@ -551,6 +739,33 @@ export const MobileVideoPlayer: React.FC<MobileVideoPlayerProps> = ({
         />
       )}
 
+      {/* Canvas Danmaku Layer */}
+      <canvas
+        ref={danmakuCanvasRef}
+        className="pointer-events-none fixed inset-0 z-[15] h-full w-full"
+      />
+
+      {/* Active Subtitle Overlay */}
+      {(() => {
+        const activeLines = getActiveSubtitleLines(subtitleCues, currentTime);
+        if (activeLines.length === 0) return null;
+        return (
+          <div className="pointer-events-none fixed inset-x-6 bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-[18] flex flex-col items-center gap-1 text-center">
+            {activeLines.map((line, idx) => (
+              <div
+                key={idx}
+                className="max-w-[90vw] whitespace-pre-line rounded-lg bg-black/55 px-3 py-1 text-[17px] leading-snug font-semibold text-white shadow-lg"
+                style={{
+                  textShadow: "0 1px 4px rgba(0,0,0,0.95), 0 0 2px rgba(0,0,0,0.95)",
+                }}
+              >
+                {line}
+              </div>
+            ))}
+          </div>
+        );
+      })()}
+
       {/* Long-Press 2x Speed Pill */}
       {longPressActive && (
         <div className="pointer-events-none fixed top-12 left-1/2 z-30 flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-black/75 px-4 py-1.5 text-sm font-medium text-white backdrop-blur-md">
@@ -813,8 +1028,47 @@ export const MobileVideoPlayer: React.FC<MobileVideoPlayerProps> = ({
               </button>
             </div>
 
-            {/* Right Utility Controls (Speed, Fit Mode, Episodes) */}
+            {/* Right Utility Controls (Danmaku, Subtitles, Fit Mode, Speed, Episodes) */}
             <div className="relative flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setDanmakuEnabled((prev) => {
+                    const next = !prev;
+                    showHud(next ? `弹幕已开启（${danmakuStatus}）` : "弹幕已关闭");
+                    return next;
+                  });
+                  resetOsdTimer();
+                }}
+                className={cn(
+                  "flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-medium backdrop-blur-md transition",
+                  danmakuEnabled
+                    ? "bg-white text-black"
+                    : "bg-white/12 text-white/80 active:bg-white/25",
+                )}
+              >
+                <MessageSquareText className="h-3.5 w-3.5" />
+                <span>弹幕</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setSubtitleMenuOpen((prev) => !prev);
+                  setSpeedMenuOpen(false);
+                  resetOsdTimer();
+                }}
+                className={cn(
+                  "flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-medium backdrop-blur-md transition",
+                  activeSubtitleIndex !== null
+                    ? "bg-white/25 text-white"
+                    : "bg-white/12 text-white/80 active:bg-white/25",
+                )}
+              >
+                <Subtitles className="h-3.5 w-3.5" />
+                <span>字幕</span>
+              </button>
+
               <button
                 type="button"
                 onClick={cycleFitMode}
@@ -828,6 +1082,7 @@ export const MobileVideoPlayer: React.FC<MobileVideoPlayerProps> = ({
                 type="button"
                 onClick={() => {
                   setSpeedMenuOpen((prev) => !prev);
+                  setSubtitleMenuOpen(false);
                   resetOsdTimer();
                 }}
                 className="rounded-full bg-white/12 px-3.5 py-1.5 text-xs font-semibold text-white backdrop-blur-md active:bg-white/25"
@@ -841,12 +1096,59 @@ export const MobileVideoPlayer: React.FC<MobileVideoPlayerProps> = ({
                   onClick={() => {
                     setEpisodeDrawerOpen(true);
                     setSpeedMenuOpen(false);
+                    setSubtitleMenuOpen(false);
                   }}
                   className="flex items-center gap-1 rounded-full bg-white/12 px-3 py-1.5 text-xs font-medium text-white backdrop-blur-md active:bg-white/25"
                 >
                   <ListVideo className="h-3.5 w-3.5" />
                   <span>选集</span>
                 </button>
+              )}
+
+              {subtitleMenuOpen && (
+                <div className="absolute right-0 bottom-12 max-h-64 w-56 overflow-y-auto rounded-2xl border border-white/15 bg-[#121821]/95 p-1.5 shadow-2xl backdrop-blur-xl">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveSubtitleIndex(null);
+                      setSubtitleMenuOpen(false);
+                      showHud("字幕已关闭");
+                    }}
+                    className={cn(
+                      "flex w-full items-center justify-between rounded-xl px-3.5 py-2 text-left text-xs font-medium",
+                      activeSubtitleIndex === null
+                        ? "bg-white text-black"
+                        : "text-white/85 active:bg-white/15",
+                    )}
+                  >
+                    <span>关闭字幕</span>
+                  </button>
+                  {subtitleTracks.length === 0 ? (
+                    <div className="px-3.5 py-2 text-[11px] text-white/50">
+                      当前视频无可用文本字幕轨
+                    </div>
+                  ) : (
+                    subtitleTracks.map((track) => (
+                      <button
+                        key={track.streamIndex}
+                        type="button"
+                        onClick={() => {
+                          setActiveSubtitleIndex(track.streamIndex);
+                          setSubtitleMenuOpen(false);
+                          showHud(`字幕：${track.title}`);
+                        }}
+                        className={cn(
+                          "mt-0.5 flex w-full items-center justify-between rounded-xl px-3.5 py-2 text-left text-xs font-medium",
+                          activeSubtitleIndex === track.streamIndex
+                            ? "bg-white text-black"
+                            : "text-white/85 active:bg-white/15",
+                        )}
+                      >
+                        <span className="truncate">{track.title}</span>
+                      </button>
+                    ))
+                  )}
+                </div>
               )}
 
               {speedMenuOpen && (

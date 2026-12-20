@@ -1,4 +1,4 @@
-import type { MpvPlaylistEntry } from "@/types";
+import type { ExternalSubtitleTrack, MpvPlaylistEntry } from "@/types";
 
 export interface MobilePlayerSession {
   sessionId: string;
@@ -8,8 +8,11 @@ export interface MobilePlayerSession {
   streamUrl: string;
   title: string;
   subTitle?: string;
+  year?: number;
   startPositionSec: number;
   durationSec?: number;
+  externalSubtitles?: ExternalSubtitleTrack[];
+  defaultSubtitleIndex?: number | null;
   playlistQueue?: MpvPlaylistEntry[];
   initialPlaylistIndex?: number;
 }
