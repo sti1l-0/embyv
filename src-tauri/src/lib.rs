@@ -23,33 +23,53 @@ use crate::{
 };
 
 #[tauri::command]
-fn mobile_get_brightness(
-    state: tauri::State<'_, tauri_plugin_mobile_media::MobileMedia<tauri::Wry>>,
+async fn mobile_get_brightness(
+    app: tauri::AppHandle,
 ) -> Result<f32, String> {
-    state.get_brightness()
+    tauri::async_runtime::spawn_blocking(move || {
+        app.state::<tauri_plugin_mobile_media::MobileMedia<tauri::Wry>>()
+            .get_brightness()
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-fn mobile_set_brightness(
-    state: tauri::State<'_, tauri_plugin_mobile_media::MobileMedia<tauri::Wry>>,
+async fn mobile_set_brightness(
+    app: tauri::AppHandle,
     value: f32,
 ) -> Result<f32, String> {
-    state.set_brightness(value)
+    tauri::async_runtime::spawn_blocking(move || {
+        app.state::<tauri_plugin_mobile_media::MobileMedia<tauri::Wry>>()
+            .set_brightness(value)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-fn mobile_get_volume(
-    state: tauri::State<'_, tauri_plugin_mobile_media::MobileMedia<tauri::Wry>>,
+async fn mobile_get_volume(
+    app: tauri::AppHandle,
 ) -> Result<f32, String> {
-    state.get_volume()
+    tauri::async_runtime::spawn_blocking(move || {
+        app.state::<tauri_plugin_mobile_media::MobileMedia<tauri::Wry>>()
+            .get_volume()
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-fn mobile_set_volume(
-    state: tauri::State<'_, tauri_plugin_mobile_media::MobileMedia<tauri::Wry>>,
+async fn mobile_set_volume(
+    app: tauri::AppHandle,
     value: f32,
 ) -> Result<f32, String> {
-    state.set_volume(value)
+    tauri::async_runtime::spawn_blocking(move || {
+        app.state::<tauri_plugin_mobile_media::MobileMedia<tauri::Wry>>()
+            .set_volume(value)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
