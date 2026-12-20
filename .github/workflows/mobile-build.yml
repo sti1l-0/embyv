@@ -1,10 +1,9 @@
-name: Mobile Test Build (Android & iOS)
+name: Mobile Build (Android & iOS)
 
 on:
   push:
-    branches:
-      - mobile-ci-test
-      - mobile-audit-sync
+    tags:
+      - "v*"
   workflow_dispatch:
 
 jobs:

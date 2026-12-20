@@ -19,7 +19,7 @@ pub struct ValuePayload {
 pub struct MobileMedia<R: Runtime>(tauri::plugin::PluginHandle<R>);
 
 #[cfg(not(mobile))]
-pub struct MobileMedia<R: Runtime>(std::marker::PhantomData<R>);
+pub struct MobileMedia<R: Runtime>(std::marker::PhantomData<fn() -> R>);
 
 impl<R: Runtime> MobileMedia<R> {
     pub fn get_brightness(&self) -> Result<f32, String> {
