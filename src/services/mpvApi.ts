@@ -38,7 +38,8 @@ function buildMobilePlayableUrl(rawUrl: string): string {
         parsed.searchParams.set("AudioCodec", "aac,mp3");
       }
       if (!parsed.searchParams.has("SegmentContainer")) {
-        parsed.searchParams.set("SegmentContainer", "ts");
+        // Apple HLS requires fMP4 (`mp4`) for HEVC video; MPEG-TS (`ts`) causes audio-only black screen on iOS/iPadOS.
+        parsed.searchParams.set("SegmentContainer", "mp4");
       }
       if (!parsed.searchParams.has("TranscodingMaxAudioChannels")) {
         parsed.searchParams.set("TranscodingMaxAudioChannels", "2");

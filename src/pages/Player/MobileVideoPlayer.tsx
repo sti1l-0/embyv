@@ -438,6 +438,11 @@ export const MobileVideoPlayer: React.FC<MobileVideoPlayerProps> = ({
     <div
       ref={containerRef}
       className="fixed inset-0 z-50 flex items-center justify-center overflow-hidden bg-black text-white select-none touch-none"
+      style={{
+        WebkitUserSelect: "none",
+        WebkitTouchCallout: "none",
+      }}
+      onContextMenu={(e) => e.preventDefault()}
       onTouchStart={handleTouchStart}
       onTouchMove={handleTouchMove}
       onTouchEnd={handleTouchEnd}
@@ -449,9 +454,11 @@ export const MobileVideoPlayer: React.FC<MobileVideoPlayerProps> = ({
         playsInline
         autoPlay
         className="h-full w-full object-contain transition-transform duration-75"
-        style={{
-          transform: `scale(${scale}) rotate(${rotation}deg)`,
-        }}
+        style={
+          Math.abs(scale - 1) > 0.01 || Math.abs(rotation) > 0.5
+            ? { transform: `scale(${scale}) rotate(${rotation}deg)` }
+            : undefined
+        }
         onLoadedMetadata={(e) => {
           const v = e.currentTarget;
           if (Number.isFinite(v.duration)) setDuration(v.duration);
@@ -474,7 +481,7 @@ export const MobileVideoPlayer: React.FC<MobileVideoPlayerProps> = ({
       {/* Software Brightness Dim Layer */}
       {brightness < 1 && (
         <div
-          className="pointer-events-none fixed inset-0 bg-black"
+          className="pointer-events-none fixed inset-0 z-10 bg-black"
           style={{ opacity: Math.max(0, 1 - brightness) }}
         />
       )}
@@ -527,6 +534,8 @@ export const MobileVideoPlayer: React.FC<MobileVideoPlayerProps> = ({
             osdVisible && "pointer-events-auto",
           )}
           onTouchStart={(e) => e.stopPropagation()}
+          onTouchMove={(e) => e.stopPropagation()}
+          onTouchEnd={(e) => e.stopPropagation()}
         >
           <div className="flex min-w-0 items-center gap-3">
             <button
@@ -596,6 +605,8 @@ export const MobileVideoPlayer: React.FC<MobileVideoPlayerProps> = ({
             osdVisible && "pointer-events-auto",
           )}
           onTouchStart={(e) => e.stopPropagation()}
+          onTouchMove={(e) => e.stopPropagation()}
+          onTouchEnd={(e) => e.stopPropagation()}
         >
           {/* Scrubber */}
           <div className="mb-3 flex items-center gap-3">
