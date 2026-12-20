@@ -79,6 +79,8 @@ impl MpvState {
         Ok(())
     }
 
+    pub async fn set_volume_max(&self, _app: &AppHandle, _volume_max: u32) {}
+
     pub async fn set_speed(&self, _app: &AppHandle, _speed: f64) -> AppResult<()> {
         Ok(())
     }
