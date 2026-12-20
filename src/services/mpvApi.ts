@@ -19,14 +19,46 @@ import {
   type VideoZoomMode,
 } from "@/types";
 
+function buildMobilePlayableUrl(rawUrl: string): string {
+  try {
+    const parsed = new URL(rawUrl);
+    const pathname = parsed.pathname;
+    // Already HLS or natively playable MP4/MOV on iOS/Android WebView
+    if (/\.(m3u8|mp4|mov|m4v)$/i.test(pathname)) {
+      return rawUrl;
+    }
+    // Rewrite Emby `/Videos/{id}/original.{ext}` (e.g. .mkv) to Emby's universal HLS endpoint
+    // so iOS WKWebView & Android WebView can hardware-decode via Emby Remux/HLS.
+    if (/\/Videos\/[^/]+\/original\.[^/]+$/i.test(pathname)) {
+      parsed.pathname = pathname.replace(/\/original\.[^/]+$/i, "/master.m3u8");
+      if (!parsed.searchParams.has("VideoCodec")) {
+        parsed.searchParams.set("VideoCodec", "h264,hevc");
+      }
+      if (!parsed.searchParams.has("AudioCodec")) {
+        parsed.searchParams.set("AudioCodec", "aac,mp3");
+      }
+      if (!parsed.searchParams.has("SegmentContainer")) {
+        parsed.searchParams.set("SegmentContainer", "ts");
+      }
+      if (!parsed.searchParams.has("TranscodingMaxAudioChannels")) {
+        parsed.searchParams.set("TranscodingMaxAudioChannels", "2");
+      }
+      return parsed.toString();
+    }
+    return rawUrl;
+  } catch {
+    return rawUrl;
+  }
+}
+
 export const mpvApi = {
   async play(request: MpvPlayRequest): Promise<MpvSessionInfo> {
     if (isMobilePlatform()) {
-      let streamUrl = request.streamUrl;
+      let rawStreamUrl = request.streamUrl;
       let mediaSourceId = request.mediaSourceId;
       let playSessionId = request.playSessionId ?? `mobile-${Date.now()}`;
 
-      if (!streamUrl) {
+      if (!rawStreamUrl) {
         const info = await embyApi.getPlaybackInfo({
           itemId: request.itemId,
           mediaSourceId: request.mediaSourceId || undefined,
@@ -34,11 +66,12 @@ export const mpvApi = {
           subtitleStreamIndex: request.subtitleStreamIndex,
           startTimeTicks: request.startPositionTicks,
         });
-        // Prefer HLS transcodingUrl when available on iOS/mobile, otherwise fall back to direct streamUrl
-        streamUrl = info.mediaSource.transcodingUrl || info.streamUrl;
+        rawStreamUrl = info.streamUrl;
         mediaSourceId = info.mediaSource.id || mediaSourceId;
         playSessionId = info.playSessionId || playSessionId;
       }
+
+      const streamUrl = buildMobilePlayableUrl(rawStreamUrl);
 
       const sessionId = `mobile-session-${Date.now()}`;
       mobilePlayerBus.open({

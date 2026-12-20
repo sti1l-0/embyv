@@ -81,7 +81,7 @@ jobs:
       - name: Initialize Tauri iOS project
         run: npx tauri ios init --ci
 
-      - name: Disable code signing in generated Xcode project
+      - name: Disable code signing & allow HTTP media in iOS Info.plist
         run: |
           set -euo pipefail
           PBXPROJ=$(find src-tauri/gen/apple -name "project.pbxproj" | head -n 1)
@@ -94,6 +94,13 @@ jobs:
           s = s.replace("buildSettings = {", inject)
           p.write_text(s)
           ' "$PBXPROJ"
+          INFO_PLIST=$(find src-tauri/gen/apple -name "Info.plist" | head -n 1)
+          if [ -n "$INFO_PLIST" ]; then
+            echo "Enabling NSAllowsArbitraryLoads in $INFO_PLIST..."
+            /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity dict" "$INFO_PLIST" 2>/dev/null || true
+            /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity:NSAllowsArbitraryLoads bool true" "$INFO_PLIST" 2>/dev/null || \
+              /usr/libexec/PlistBuddy -c "Set :NSAppTransportSecurity:NSAllowsArbitraryLoads true" "$INFO_PLIST"
+          fi
 
       - name: Build unsigned iOS app via Tauri CLI
         run: |
