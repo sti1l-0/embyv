@@ -34,6 +34,7 @@ import {
   Repeat,
   RotateCcw,
   ShieldAlert,
+  SkipForward,
   Sparkles,
   Subtitles,
   Trash2,
@@ -66,6 +67,7 @@ import {
   type PortableStatus,
   type SettingsSectionKey,
   type ShortcutSettings,
+  type SkipSegmentMode,
   type VideoOutputDriver,
   type VideoZoomMode,
 } from "@/types";
@@ -1100,6 +1102,54 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                     onChange={(watchedThresholdPercent) =>
                       patchPlayer({ watchedThresholdPercent })
                     }
+                  />
+                </SettingsRow>
+              </SettingsCard>
+
+              {/* Card: Skip Intro / Outro / Recap */}
+              <SettingsCard>
+                <SettingsRow
+                  icon={<SkipForward className="h-[18px] w-[18px]" />}
+                  title="跳过片头与前情提要"
+                  description="进入片头或前情提要区间时的交互方式（提示模式下可点击右下角悬浮按钮或按 S 键一键跳过）"
+                >
+                  <CapsuleSelect<SkipSegmentMode>
+                    value={settings.player.skipIntroMode ?? "prompt"}
+                    onChange={(skipIntroMode) => patchPlayer({ skipIntroMode })}
+                    options={[
+                      { value: "prompt", label: "弹窗提示跳过" },
+                      { value: "auto", label: "自动跳过" },
+                      { value: "off", label: "关闭" },
+                    ]}
+                  />
+                </SettingsRow>
+
+                <SettingsRow
+                  title="跳过片尾与演职员表"
+                  description="进入片尾区间时提示跳过（若有下集预挂载则直接切至下一集；若有片尾彩蛋/预告则跳至片尾结束处）"
+                >
+                  <CapsuleSelect<SkipSegmentMode>
+                    value={settings.player.skipOutroMode ?? "prompt"}
+                    onChange={(skipOutroMode) => patchPlayer({ skipOutroMode })}
+                    options={[
+                      { value: "prompt", label: "弹窗提示跳过" },
+                      { value: "auto", label: "自动跳过" },
+                      { value: "off", label: "关闭" },
+                    ]}
+                  />
+                </SettingsRow>
+
+                <SettingsRow
+                  icon={<Globe className="h-[18px] w-[18px]" />}
+                  title="公开数据库辅助匹配 (IntroDB / AniSkip)"
+                  description="当 Emby 服务器或视频内置章节未提供片头/片尾标记时，自动按 IMDb / TMDB 匹配社区时间轴数据库"
+                >
+                  <MonochromeSwitch
+                    checked={settings.player.skipUseOnlineDb ?? true}
+                    onChange={(skipUseOnlineDb) =>
+                      patchPlayer({ skipUseOnlineDb })
+                    }
+                    ariaLabel="公开数据库辅助匹配"
                   />
                 </SettingsRow>
               </SettingsCard>

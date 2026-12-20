@@ -16,6 +16,7 @@ export type HomeHeroSource = "mixed" | "latest" | "topRated" | "random" | "favor
 export type NetworkProxyMode = "system" | "direct" | "manual";
 export type HwdecMode = "auto-safe" | "auto" | "d3d11va" | "nvdec" | "no";
 export type VideoOutputDriver = "gpu-next" | "gpu" | "direct3d";
+export type SkipSegmentMode = "prompt" | "auto" | "off";
 
 /** Per-item remembered MediaSource / audio / subtitle choice (`01_功能设计说明.md` F-05) */
 export interface SavedItemTrackPreference {
@@ -74,6 +75,12 @@ export interface PlayerSettings {
   maxCacheSeconds: number;
   defaultShaderPreset: Anime4kPreset;
   defaultZoomMode: VideoZoomMode;
+  /** Skip intro/recap behavior: `"prompt"` (show floating button), `"auto"` (auto-skip), `"off"` */
+  skipIntroMode: SkipSegmentMode;
+  /** Skip outro/credits behavior: `"prompt"`, `"auto"`, `"off"` */
+  skipOutroMode: SkipSegmentMode;
+  /** Query public crowdsourced databases (IntroDB / AniSkip) when server/chapter markers are absent */
+  skipUseOnlineDb: boolean;
 }
 
 export interface SubtitleSettings {
@@ -226,6 +233,9 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
     maxCacheSeconds: 300,
     defaultShaderPreset: "off",
     defaultZoomMode: "fit",
+    skipIntroMode: "prompt",
+    skipOutroMode: "prompt",
+    skipUseOnlineDb: true,
   },
   subtitle: {
     fontFamily: "Microsoft YaHei UI",

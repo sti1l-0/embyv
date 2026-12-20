@@ -13,19 +13,21 @@ import {
   Volume1,
   Volume2,
   VolumeX,
+  X,
 } from "lucide-react";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
-import { danmakuApi, mpvApi } from "@/services";
+import { danmakuApi, embyApi, mpvApi } from "@/services";
 import { useAppStore } from "@/stores/AppStore";
-import { cn } from "@/lib/format";
+import { cn, formatClockDuration } from "@/lib/format";
 import type {
   Anime4kPreset,
   DanmakuComment,
   DanmakuLoadResult,
   DanmakuMatchCandidate,
   DanmakuSettings,
+  MediaSegment,
   MpvErrorPayload,
   MpvPlayerState,
   MpvSessionInfo,
@@ -58,6 +60,12 @@ import {
   saveDanmakuVideoMemory,
 } from "@/lib/danmakuFilter";
 import { PlayerStatsOverlay } from "./PlayerStatsOverlay";
+import {
+  extractSegmentsFromMpvChapters,
+  findActiveMediaSegment,
+  formatSegmentSourceLabel,
+  mergeMediaSegments,
+} from "@/lib/mediaSegments";
 
 export interface PlayerOsdViewProps {
   session?: MpvSessionInfo | null;
@@ -260,6 +268,13 @@ export const PlayerOsdView: React.FC<PlayerOsdViewProps> = ({
   const [logoLoadFailed, setLogoLoadFailed] = useState(false);
   const [isLongPressBoosting, setIsLongPressBoosting] = useState(false);
   const [hudToast, setHudToast] = useState<string | null>(null);
+
+  // Media segments (Skip Intro / Outro / Recap / Preview)
+  const [backendSegments, setBackendSegments] = useState<MediaSegment[]>([]);
+  const [dismissedSegmentKeys, setDismissedSegmentKeys] = useState<
+    Record<string, boolean>
+  >({});
+  const autoSkippedSegmentKeysRef = useRef<Set<string>>(new Set());
 
   const [subtitleRuntime, setSubtitleRuntime] = useState<SubtitleRuntimeState>(
     () => ({
@@ -556,6 +571,74 @@ export const PlayerOsdView: React.FC<PlayerOsdViewProps> = ({
     playerState?.durationSeconds,
     settings.danmaku.enabled,
     triggerDanmakuAutoMatch,
+  ]);
+
+  // Fetch Intro/Outro/Recap segments from Emby/Jellyfin markers & public DBs whenever active item changes
+  const skipIntroMode = settings.player.skipIntroMode ?? "prompt";
+  const skipOutroMode = settings.player.skipOutroMode ?? "prompt";
+  const skipUseOnlineDb = settings.player.skipUseOnlineDb ?? true;
+  const skipFeatureEnabled = skipIntroMode !== "off" || skipOutroMode !== "off";
+
+  useEffect(() => {
+    setBackendSegments([]);
+    setDismissedSegmentKeys({});
+    autoSkippedSegmentKeysRef.current.clear();
+
+    if (!activeItemId || !skipFeatureEnabled) return undefined;
+
+    let cancelled = false;
+    void embyApi
+      .getMediaSegments({
+        itemId: activeItemId,
+        durationSeconds:
+          (playerState?.durationSeconds ?? 0) > 10
+            ? playerState?.durationSeconds
+            : undefined,
+        useOnlineDb: skipUseOnlineDb,
+      })
+      .then((res) => {
+        if (!cancelled && res && Array.isArray(res.segments)) {
+          setBackendSegments(res.segments);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setBackendSegments([]);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activeItemId, skipFeatureEnabled, skipUseOnlineDb]);
+
+  const mediaSegments = useMemo(() => {
+    const mpvChapterSegs = extractSegmentsFromMpvChapters(
+      playerState?.chapters ?? [],
+      playerState?.durationSeconds ?? 0,
+    );
+    return mergeMediaSegments(backendSegments, mpvChapterSegs);
+  }, [backendSegments, playerState?.chapters, playerState?.durationSeconds]);
+
+  const activeMediaSegment = useMemo(() => {
+    if (!skipFeatureEnabled || !mediaSegments.length) return null;
+    const seg = findActiveMediaSegment(
+      mediaSegments,
+      playerState?.positionSeconds ?? 0,
+    );
+    if (!seg) return null;
+    const mode =
+      seg.kind === "outro" || seg.kind === "preview"
+        ? skipOutroMode
+        : skipIntroMode;
+    if (mode === "off") return null;
+    return seg;
+  }, [
+    mediaSegments,
+    playerState?.positionSeconds,
+    skipFeatureEnabled,
+    skipIntroMode,
+    skipOutroMode,
   ]);
 
   const applyPlayerSnapshot = useCallback((snap: MpvPlayerState) => {
@@ -869,6 +952,79 @@ export const PlayerOsdView: React.FC<PlayerOsdViewProps> = ({
     void mpvApi.command(["playlist-next", "weak"]).catch(() => undefined);
     resetIdleTimer();
   }, [resetIdleTimer]);
+
+  const executeSkipSegment = useCallback(
+    (seg: MediaSegment, isAuto: boolean) => {
+      const segKey = `${activeItemId}:${seg.kind}:${Math.round(seg.startSeconds)}`;
+      setDismissedSegmentKeys((prev) => ({ ...prev, [segKey]: true }));
+      autoSkippedSegmentKeysRef.current.add(segKey);
+
+      const safeDur = playerState?.durationSeconds ?? 0;
+      const pCount = playerState?.playlistCount ?? 0;
+      const pPos = playerState?.playlistPos ?? 0;
+      const canJumpNextEp =
+        seg.kind === "outro" &&
+        pCount > 1 &&
+        pPos < pCount - 1 &&
+        (safeDur <= 0 || seg.endSeconds >= safeDur - 8);
+
+      const sourceTag = formatSegmentSourceLabel(seg.source);
+      if (canJumpNextEp) {
+        handlePlaylistNext();
+        showTransientHud(
+          isAuto
+            ? `已自动跳过${seg.label} · 切换下一集 (${sourceTag})`
+            : `跳过${seg.label} · 正在切换下一集`,
+          2200,
+        );
+        return;
+      }
+
+      const targetSec =
+        safeDur > 2
+          ? Math.min(seg.endSeconds, Math.max(0, safeDur - 0.5))
+          : seg.endSeconds;
+      handleSeekAbsolute(targetSec);
+      showTransientHud(
+        isAuto
+          ? `已自动跳过${seg.label} (${sourceTag})`
+          : `已跳过${seg.label} → ${formatClockDuration(targetSec, true)}`,
+        2000,
+      );
+    },
+    [
+      activeItemId,
+      handlePlaylistNext,
+      handleSeekAbsolute,
+      playerState?.durationSeconds,
+      playerState?.playlistCount,
+      playerState?.playlistPos,
+      showTransientHud,
+    ],
+  );
+
+  // Trigger auto-skip once per segment when mode is `"auto"`
+  useEffect(() => {
+    if (!activeMediaSegment || !activeItemId || isScrubbing || paused) return;
+    const mode =
+      activeMediaSegment.kind === "outro" ||
+      activeMediaSegment.kind === "preview"
+        ? skipOutroMode
+        : skipIntroMode;
+    if (mode !== "auto") return;
+
+    const segKey = `${activeItemId}:${activeMediaSegment.kind}:${Math.round(activeMediaSegment.startSeconds)}`;
+    if (autoSkippedSegmentKeysRef.current.has(segKey)) return;
+    executeSkipSegment(activeMediaSegment, true);
+  }, [
+    activeItemId,
+    activeMediaSegment,
+    executeSkipSegment,
+    isScrubbing,
+    paused,
+    skipIntroMode,
+    skipOutroMode,
+  ]);
 
   const handleVolumeChange = useCallback(
     (nextVol: number, nextMuted?: boolean) => {
@@ -1343,6 +1499,27 @@ export const PlayerOsdView: React.FC<PlayerOsdViewProps> = ({
         !e.altKey &&
         !e.metaKey &&
         !e.shiftKey &&
+        (e.key === "s" || e.key === "S") &&
+        activeMediaSegment &&
+        !isDanmakuModalOpen &&
+        !isSubtitleModalOpen &&
+        openPopup === null
+      ) {
+        const segKey = `${activeItemId}:${activeMediaSegment.kind}:${Math.round(activeMediaSegment.startSeconds)}`;
+        if (!dismissedSegmentKeys[segKey]) {
+          consumeKey();
+          if (!e.repeat) {
+            executeSkipSegment(activeMediaSegment, false);
+          }
+          return;
+        }
+      }
+
+      if (
+        !e.ctrlKey &&
+        !e.altKey &&
+        !e.metaKey &&
+        !e.shiftKey &&
         (e.key === "d" || e.key === "D")
       ) {
         consumeKey();
@@ -1411,6 +1588,10 @@ export const PlayerOsdView: React.FC<PlayerOsdViewProps> = ({
       window.removeEventListener("keyup", onKeyUp, true);
     };
   }, [
+    activeItemId,
+    activeMediaSegment,
+    dismissedSegmentKeys,
+    executeSkipSegment,
     fullscreen,
     handleExitPlayer,
     handlePlaylistNext,
@@ -1504,6 +1685,28 @@ export const PlayerOsdView: React.FC<PlayerOsdViewProps> = ({
   const playlistCount = playerState?.playlistCount ?? 0;
   const playlistPos = playerState?.playlistPos ?? 0;
   const hasMultiPlaylist = playlistCount > 1;
+
+  const activeSegmentKey = activeMediaSegment
+    ? `${activeItemId}:${activeMediaSegment.kind}:${Math.round(activeMediaSegment.startSeconds)}`
+    : "";
+  const showSkipSegmentPill = Boolean(
+    activeMediaSegment &&
+      !isWindowDragging &&
+      !errorInfo &&
+      !dismissedSegmentKeys[activeSegmentKey] &&
+      ((activeMediaSegment.kind === "outro" ||
+        activeMediaSegment.kind === "preview"
+        ? skipOutroMode
+        : skipIntroMode) === "prompt"),
+  );
+  const skipOutroWillJumpNext = Boolean(
+    activeMediaSegment &&
+      activeMediaSegment.kind === "outro" &&
+      hasMultiPlaylist &&
+      playlistPos < playlistCount - 1 &&
+      ((playerState?.durationSeconds ?? 0) <= 0 ||
+        activeMediaSegment.endSeconds >= (playerState?.durationSeconds ?? 0) - 8),
+  );
 
   return (
     <div
@@ -1694,6 +1897,49 @@ export const PlayerOsdView: React.FC<PlayerOsdViewProps> = ({
         />
       )}
 
+      {/* Floating Skip Intro / Outro / Recap Pill (stays visible & clickable even when OSD auto-hides) */}
+      {showSkipSegmentPill && activeMediaSegment && (
+        <div
+          onClick={(e) => e.stopPropagation()}
+          onDoubleClick={(e) => e.stopPropagation()}
+          className={cn(
+            "fixed right-[32px] z-30 flex items-center overflow-hidden rounded-full border border-white/[0.2] bg-[#12161C]/86 shadow-[0_10px_32px_rgba(0,0,0,0.62)] backdrop-blur-xl transition-all duration-200",
+            isOsdVisible ? "bottom-[118px]" : "bottom-[36px]",
+          )}
+        >
+          <button
+            type="button"
+            onClick={() => executeSkipSegment(activeMediaSegment, false)}
+            title={`${formatSegmentSourceLabel(activeMediaSegment.source)} · ${formatClockDuration(activeMediaSegment.startSeconds, true)} - ${formatClockDuration(activeMediaSegment.endSeconds, true)} (快捷键 S)`}
+            className="flex h-[40px] cursor-pointer items-center gap-2 pl-4 pr-3.5 text-[13.5px] font-semibold text-[#F5F7FA] hover:bg-white/[0.12] active:scale-[0.98] transition"
+          >
+            <SkipForward className="h-[15px] w-[15px] fill-current text-[#F5B82E]" />
+            <span>
+              {skipOutroWillJumpNext
+                ? "跳过片尾 · 下一集"
+                : `跳过${activeMediaSegment.label}`}
+            </span>
+            <span className="rounded bg-white/[0.12] px-1.5 py-0.5 text-[10.5px] font-medium text-white/75">
+              S
+            </span>
+          </button>
+          <button
+            type="button"
+            aria-label="忽略此次跳过提示"
+            title="忽略此次提示"
+            onClick={() =>
+              setDismissedSegmentKeys((prev) => ({
+                ...prev,
+                [activeSegmentKey]: true,
+              }))
+            }
+            className="grid h-[40px] w-[34px] cursor-pointer place-items-center border-l border-white/[0.1] text-white/60 hover:bg-white/[0.1] hover:text-white transition"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+
       {/* BottomOSD Layer: Vignette + Watermark + Scrubber + Transport Bar (`55_player_fullscreen.png`) */}
       <div
         className={cn(
@@ -1746,6 +1992,7 @@ export const PlayerOsdView: React.FC<PlayerOsdViewProps> = ({
           durationSeconds={playerState?.durationSeconds ?? 0}
           bufferedSeconds={playerState?.bufferedSeconds ?? 0}
           chapters={playerState?.chapters ?? []}
+          segments={mediaSegments}
           chapterDisplayMode={settings.library.showChapters}
           onSeek={handleSeekAbsolute}
           onScrubStateChange={setIsScrubbing}

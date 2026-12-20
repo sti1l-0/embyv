@@ -368,3 +368,25 @@ export interface TrickplayPreviewResult {
   chapterName?: string;
 }
 
+export type MediaSegmentKind = "intro" | "outro" | "recap" | "preview";
+
+export type MediaSegmentSource =
+  | "embyMarker"
+  | "jellyfinApi"
+  | "chapterName"
+  | "introDb"
+  | "aniSkip";
+
+export interface MediaSegment {
+  kind: MediaSegmentKind;
+  startSeconds: number;
+  endSeconds: number;
+  source: MediaSegmentSource;
+  label: string;
+}
+
+export interface MediaSegmentsResult {
+  itemId: string;
+  segments: MediaSegment[];
+}
+

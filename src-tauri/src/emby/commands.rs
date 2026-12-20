@@ -3,9 +3,9 @@ use tauri::State;
 use crate::{
     emby::models::{
         EmbyFilterTag, EmbyItem, EmbyItemsQuery, EmbyItemsResult, EmbyLibraryView,
-        EmbyLoginRequest, EmbySearchQuery, EmbyServerAccount, EmbyUserData, PlaybackInfoRequest,
-        PlaybackProgressPayload, PlaybackStoppedPayload, PublicServerInfo, ResolvedPlaybackSource,
-        ServersSnapshot, TrickplayPreviewResult,
+        EmbyLoginRequest, EmbySearchQuery, EmbyServerAccount, EmbyUserData, MediaSegmentsResult,
+        PlaybackInfoRequest, PlaybackProgressPayload, PlaybackStoppedPayload, PublicServerInfo,
+        ResolvedPlaybackSource, ServersSnapshot, TrickplayPreviewResult,
     },
     error::{AppError, AppResult},
     state::AppState,
@@ -228,6 +228,21 @@ pub async fn emby_get_trickplay_preview(
     state
         .emby
         .get_trickplay_preview(&settings.network, &item_id, media_source_id, seconds, width)
+        .await
+}
+
+#[tauri::command]
+pub async fn emby_get_media_segments(
+    state: State<'_, AppState>,
+    item_id: String,
+    duration_seconds: Option<f64>,
+    use_online_db: Option<bool>,
+) -> AppResult<MediaSegmentsResult> {
+    let settings = state.config.get_settings().await;
+    let online = use_online_db.unwrap_or(settings.player.skip_use_online_db);
+    state
+        .emby
+        .get_media_segments(&settings.network, &item_id, duration_seconds, online)
         .await
 }
 

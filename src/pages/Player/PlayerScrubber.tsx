@@ -3,6 +3,7 @@ import { embyApi } from "@/services";
 import { formatClockDuration } from "@/lib/format";
 import type {
   ChapterDisplayMode,
+  MediaSegment,
   MpvChapterItem,
   TrickplayPreviewResult,
 } from "@/types";
@@ -14,6 +15,7 @@ interface PlayerScrubberProps {
   durationSeconds: number;
   bufferedSeconds: number;
   chapters: MpvChapterItem[];
+  segments?: MediaSegment[];
   chapterDisplayMode?: ChapterDisplayMode;
   onSeek: (seconds: number) => void;
   onScrubStateChange?: (scrubbing: boolean) => void;
@@ -26,6 +28,7 @@ export const PlayerScrubber: React.FC<PlayerScrubberProps> = ({
   durationSeconds,
   bufferedSeconds,
   chapters,
+  segments = [],
   chapterDisplayMode = "always",
   onSeek,
   onScrubStateChange,
@@ -218,8 +221,19 @@ export const PlayerScrubber: React.FC<PlayerScrubberProps> = ({
 
   const previewChapter =
     previewSeconds !== null ? findActiveChapter(previewSeconds) : undefined;
+  const previewSegment =
+    previewSeconds !== null
+      ? segments.find(
+          (seg) =>
+            previewSeconds >= seg.startSeconds &&
+            previewSeconds <= seg.endSeconds,
+        )
+      : undefined;
   const chapterLabel =
-    previewChapter?.title || trickplayPreview?.chapterName || undefined;
+    previewSegment?.label ||
+    previewChapter?.title ||
+    trickplayPreview?.chapterName ||
+    undefined;
 
   const hasSpritePreview = Boolean(
     trickplayPreview?.kind === "sprite" &&
@@ -373,6 +387,33 @@ export const PlayerScrubber: React.FC<PlayerScrubberProps> = ({
             style={{ width: `${playedPercent}%` }}
             className="pointer-events-none absolute inset-y-0 left-0 rounded-full bg-white"
           />
+
+          {/* Skippable segment highlights (Intro/Recap amber, Outro/Preview sky) */}
+          {safeDuration > 0 &&
+            segments.map((seg, idx) => {
+              const startPct = Math.max(
+                0,
+                Math.min(100, (seg.startSeconds / safeDuration) * 100),
+              );
+              const endPct = Math.max(
+                startPct,
+                Math.min(100, (seg.endSeconds / safeDuration) * 100),
+              );
+              const widthPct = endPct - startPct;
+              if (widthPct <= 0.15) return null;
+              const colorClass =
+                seg.kind === "outro" || seg.kind === "preview"
+                  ? "bg-[#5AC8FA]/65"
+                  : "bg-[#F5B82E]/75";
+              return (
+                <div
+                  key={`${seg.kind}-${seg.startSeconds}-${idx}`}
+                  title={seg.label}
+                  style={{ left: `${startPct}%`, width: `${widthPct}%` }}
+                  className={`pointer-events-none absolute inset-y-0 rounded-full ${colorClass}`}
+                />
+              );
+            })}
 
           {/* Chapter tick markers */}
           {showChaptersOnTrack &&

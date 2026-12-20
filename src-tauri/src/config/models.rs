@@ -172,6 +172,22 @@ fn default_volume_max() -> u32 {
     150
 }
 
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum SkipSegmentMode {
+    Prompt,
+    Auto,
+    Off,
+}
+
+fn default_skip_segment_mode() -> SkipSegmentMode {
+    SkipSegmentMode::Prompt
+}
+
+fn default_true() -> bool {
+    true
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PlayerSettings {
@@ -198,6 +214,12 @@ pub struct PlayerSettings {
     pub max_cache_seconds: u32,
     pub default_shader_preset: Anime4kPreset,
     pub default_zoom_mode: VideoZoomMode,
+    #[serde(default = "default_skip_segment_mode")]
+    pub skip_intro_mode: SkipSegmentMode,
+    #[serde(default = "default_skip_segment_mode")]
+    pub skip_outro_mode: SkipSegmentMode,
+    #[serde(default = "default_true")]
+    pub skip_use_online_db: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -312,6 +334,9 @@ impl Default for AppSettings {
                 max_cache_seconds: 300,
                 default_shader_preset: Anime4kPreset::Off,
                 default_zoom_mode: VideoZoomMode::Fit,
+                skip_intro_mode: SkipSegmentMode::Prompt,
+                skip_outro_mode: SkipSegmentMode::Prompt,
+                skip_use_online_db: true,
             },
             subtitle: SubtitleSettings {
                 font_family: "Microsoft YaHei UI".to_string(),

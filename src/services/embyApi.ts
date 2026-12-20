@@ -12,6 +12,7 @@ import type {
   EmbySortBy,
   EmbySortOrder,
   EmbyUserData,
+  MediaSegmentsResult,
   PlaybackInfoRequest,
   PlaybackProgressPayload,
   PlaybackStoppedPayload,
@@ -151,6 +152,18 @@ export const embyApi = {
       mediaSourceId: options.mediaSourceId ?? null,
       seconds: options.seconds,
       width: options.width ?? null,
+    });
+  },
+
+  getMediaSegments(options: {
+    itemId: string;
+    durationSeconds?: number;
+    useOnlineDb?: boolean;
+  }): Promise<MediaSegmentsResult> {
+    return invoke<MediaSegmentsResult>("emby_get_media_segments", {
+      itemId: options.itemId,
+      durationSeconds: options.durationSeconds ?? null,
+      useOnlineDb: options.useOnlineDb ?? null,
     });
   },
 

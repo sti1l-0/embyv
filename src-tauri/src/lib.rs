@@ -2,8 +2,16 @@ pub mod config;
 pub mod danmaku;
 pub mod emby;
 pub mod error;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub mod mpv;
+#[cfg(any(target_os = "android", target_os = "ios"))]
+#[path = "mpv/mobile_stub.rs"]
 pub mod mpv;
 pub mod state;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub mod system;
+#[cfg(any(target_os = "android", target_os = "ios"))]
+#[path = "system/mobile_stub.rs"]
 pub mod system;
 
 use std::sync::Arc;
@@ -16,7 +24,7 @@ use crate::{
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
@@ -56,10 +64,14 @@ pub fn run() {
                 .map_err(|e| format!("初始化系统托盘与快捷键失败: {e}"))?;
             app.manage(app_state);
             Ok(())
-        })
-        .on_window_event(|window, event| {
-            system::handle_window_event(window, event);
-        })
+        });
+
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    let builder = builder.on_window_event(|window, event| {
+        system::handle_window_event(window, event);
+    });
+
+    builder
         .invoke_handler(tauri::generate_handler![
             // Config, portable.mode & built-in mpv auto-downloader commands (9)
             config::commands::config_get_settings,
@@ -90,6 +102,7 @@ pub fn run() {
             emby::commands::emby_get_collections,
             emby::commands::emby_get_collection_items,
             emby::commands::emby_get_trickplay_preview,
+            emby::commands::emby_get_media_segments,
             emby::commands::emby_toggle_favorite,
             emby::commands::emby_toggle_played,
             emby::commands::emby_get_playback_info,
