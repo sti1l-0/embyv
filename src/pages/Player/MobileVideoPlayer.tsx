@@ -194,15 +194,49 @@ export const MobileVideoPlayer: React.FC<MobileVideoPlayerProps> = ({
     return () => window.removeEventListener("resize", onResize);
   }, []);
 
-  // Frame-accurate subtitle clock (`requestAnimationFrame` reading `video.currentTime` directly)
-  // Keeps subtitles tightly synced across seeks, skip-intro jumps, and 2.0x speed playback.
+  // Frame-accurate subtitle clock: prefers `video.requestVideoFrameCallback` (`metadata.mediaTime`,
+  // which reflects the exact video frame currently painted on screen on iOS 15.4+ / modern WebView)
+  // and falls back to `requestAnimationFrame` + `video.currentTime`.
   useEffect(() => {
-    if (subtitleCues.length === 0) return;
-    let rafId = 0;
+    const v = videoRef.current as
+      | (HTMLVideoElement & {
+          requestVideoFrameCallback?: (
+            cb: (now: number, metadata: { mediaTime: number }) => void,
+          ) => number;
+          cancelVideoFrameCallback?: (id: number) => void;
+        })
+      | null;
+    if (!v) return;
+
+    let cancelled = false;
     let lastSynced = -1;
+
+    if (typeof v.requestVideoFrameCallback === "function") {
+      let rvfcId = 0;
+      const onFrame = (_now: number, metadata: { mediaTime: number }) => {
+        if (cancelled) return;
+        if (!isScrubbingRef.current && !v.seeking) {
+          const t = Number.isFinite(metadata.mediaTime) ? metadata.mediaTime : v.currentTime;
+          if (Math.abs(t - lastSynced) >= 0.02) {
+            lastSynced = t;
+            setSubtitleTime(t);
+          }
+        }
+        rvfcId = v.requestVideoFrameCallback!(onFrame);
+      };
+      rvfcId = v.requestVideoFrameCallback(onFrame);
+      return () => {
+        cancelled = true;
+        if (typeof v.cancelVideoFrameCallback === "function") {
+          v.cancelVideoFrameCallback(rvfcId);
+        }
+      };
+    }
+
+    let rafId = 0;
     const tick = () => {
-      const v = videoRef.current;
-      if (v && !isScrubbingRef.current && !v.seeking) {
+      if (cancelled) return;
+      if (!isScrubbingRef.current && !v.seeking) {
         const t = v.currentTime;
         if (Math.abs(t - lastSynced) >= 0.025) {
           lastSynced = t;
@@ -212,8 +246,11 @@ export const MobileVideoPlayer: React.FC<MobileVideoPlayerProps> = ({
       rafId = window.requestAnimationFrame(tick);
     };
     rafId = window.requestAnimationFrame(tick);
-    return () => window.cancelAnimationFrame(rafId);
-  }, [subtitleCues.length]);
+    return () => {
+      cancelled = true;
+      window.cancelAnimationFrame(rafId);
+    };
+  }, [streamUrl]);
 
   // Compute exact rendered video rectangle inside the viewport (accounting for letterbox/pillarbox black bars)
   const videoRect = useMemo(() => {
@@ -571,7 +608,9 @@ export const MobileVideoPlayer: React.FC<MobileVideoPlayerProps> = ({
     };
   }, [activeItemId, session.year, subTitle, title]);
 
-  // Fetch Intro / Outro / Recap segments from Emby/Jellyfin markers & public DBs
+  // Fetch Intro / Outro / Recap segments from Emby/Jellyfin markers & public DBs.
+  // Re-queries once real `duration` becomes known so AniSkip / chapter length matching stays accurate.
+  const durationReadySec = duration > 10 ? Math.round(duration) : 0;
   useEffect(() => {
     setMediaSegments([]);
     setDismissedSegmentKeys({});
@@ -583,7 +622,7 @@ export const MobileVideoPlayer: React.FC<MobileVideoPlayerProps> = ({
     void embyApi
       .getMediaSegments({
         itemId: activeItemId,
-        durationSeconds: duration > 10 ? duration : undefined,
+        durationSeconds: durationReadySec > 10 ? durationReadySec : undefined,
         useOnlineDb: skipUseOnlineDb,
       })
       .then((res) => {
@@ -600,11 +639,11 @@ export const MobileVideoPlayer: React.FC<MobileVideoPlayerProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [activeItemId, skipFeatureEnabled, skipUseOnlineDb]);
+  }, [activeItemId, durationReadySec, skipFeatureEnabled, skipUseOnlineDb]);
 
   const activeMediaSegment = useMemo(() => {
     if (!skipFeatureEnabled || mediaSegments.length === 0) return null;
-    const seg = findActiveMediaSegment(mediaSegments, currentTime);
+    const seg = findActiveMediaSegment(mediaSegments, subtitleTime);
     if (!seg) return null;
     const mode =
       seg.kind === "outro" || seg.kind === "preview"
@@ -613,11 +652,11 @@ export const MobileVideoPlayer: React.FC<MobileVideoPlayerProps> = ({
     if (mode === "off") return null;
     return seg;
   }, [
-    currentTime,
     mediaSegments,
     skipFeatureEnabled,
     skipIntroMode,
     skipOutroMode,
+    subtitleTime,
   ]);
 
   const executeSkipSegment = useCallback(

@@ -24,13 +24,15 @@ export function buildMobilePlayableUrl(rawUrl: string): string {
     }
     if (/\/Videos\/[^/]+\/original\.[^/]+$/i.test(pathname)) {
       parsed.pathname = pathname.replace(/\/original\.[^/]+$/i, "/master.m3u8");
-      // Always start HLS timeline at 00:00 and preserve original timestamps across FFmpeg seeks
-      // so `<video>.currentTime` stays locked to external/embedded ASS subtitle timestamps.
+      // Always start HLS timeline at 00:00 and normalize segment timestamps (`CopyTimestamps=false`
+      // + `BreakOnNonKeyFrames=true`) so seeking / skipping intro on MKV remuxes does not drift
+      // `video.currentTime` away from the actual decoded video frame & ASS subtitle timestamps.
       parsed.searchParams.delete("StartTimeTicks");
       parsed.searchParams.delete("startTimeTicks");
-      if (!parsed.searchParams.has("CopyTimestamps")) {
-        parsed.searchParams.set("CopyTimestamps", "true");
-      }
+      parsed.searchParams.set("CopyTimestamps", "false");
+      parsed.searchParams.set("BreakOnNonKeyFrames", "true");
+      parsed.searchParams.set("MinSegments", "2");
+      parsed.searchParams.set("SegmentLength", "3");
       if (!parsed.searchParams.has("VideoCodec")) {
         parsed.searchParams.set("VideoCodec", "h264,hevc");
       }
