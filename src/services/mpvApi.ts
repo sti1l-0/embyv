@@ -1,5 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { isMobilePlatform } from "@/lib/platform";
+import { mobilePlayerBus } from "@/lib/mobilePlayerBus";
+import { embyApi } from "./embyApi";
 import {
   MPV_EVENTS,
   type Anime4kPreset,
@@ -17,11 +20,65 @@ import {
 } from "@/types";
 
 export const mpvApi = {
-  play(request: MpvPlayRequest): Promise<MpvSessionInfo> {
+  async play(request: MpvPlayRequest): Promise<MpvSessionInfo> {
+    if (isMobilePlatform()) {
+      let streamUrl = request.streamUrl;
+      let mediaSourceId = request.mediaSourceId;
+      let playSessionId = request.playSessionId ?? `mobile-${Date.now()}`;
+
+      if (!streamUrl) {
+        const info = await embyApi.getPlaybackInfo({
+          itemId: request.itemId,
+          mediaSourceId: request.mediaSourceId || undefined,
+          audioStreamIndex: request.audioStreamIndex,
+          subtitleStreamIndex: request.subtitleStreamIndex,
+          startTimeTicks: request.startPositionTicks,
+        });
+        // Prefer HLS transcodingUrl when available on iOS/mobile, otherwise fall back to direct streamUrl
+        streamUrl = info.mediaSource.transcodingUrl || info.streamUrl;
+        mediaSourceId = info.mediaSource.id || mediaSourceId;
+        playSessionId = info.playSessionId || playSessionId;
+      }
+
+      const sessionId = `mobile-session-${Date.now()}`;
+      mobilePlayerBus.open({
+        sessionId,
+        itemId: request.itemId,
+        mediaSourceId,
+        playSessionId,
+        streamUrl,
+        title: request.title,
+        subTitle: request.subTitle,
+        startPositionSec: (request.startPositionTicks ?? 0) / 10_000_000,
+        durationSec: request.durationTicks ? request.durationTicks / 10_000_000 : undefined,
+        playlistQueue: request.playlistQueue,
+        initialPlaylistIndex: request.initialPlaylistIndex,
+      });
+
+      return {
+        sessionId,
+        playerMode: "embedded_osd",
+        ipcPipeName: "",
+        portableConfigDir: "",
+        mpvExecutable: "html5-video",
+        itemId: request.itemId,
+        mediaSourceId,
+        playSessionId,
+        title: request.title,
+        subTitle: request.subTitle,
+        year: request.year,
+        logoUrl: request.logoUrl,
+      };
+    }
+
     return invoke<MpvSessionInfo>("mpv_play", { request });
   },
 
   stop(): Promise<void> {
+    if (isMobilePlatform()) {
+      mobilePlayerBus.close();
+      return Promise.resolve();
+    }
     return invoke<void>("mpv_stop");
   },
 

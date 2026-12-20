@@ -1,4 +1,4 @@
-import React, { useEffect } from "react";
+import React, { useEffect, useState } from "react";
 import { AppTitleBar } from "@/components/shell/AppTitleBar";
 import { AddServerDialog } from "@/components/shell/AddServerDialog";
 import { HomePage } from "@/pages/Home/HomePage";
@@ -11,6 +11,8 @@ import { CollectionsPage } from "@/pages/Collections/CollectionsPage";
 import { CollectionDetailPage } from "@/pages/Collections/CollectionDetailPage";
 import { SettingsPage } from "@/pages/Settings/SettingsPage";
 import { PlayerOsdView } from "@/pages/Player/PlayerOsdView";
+import { MobileVideoPlayer } from "@/pages/Player/MobileVideoPlayer";
+import { mobilePlayerBus, type MobilePlayerSession } from "@/lib/mobilePlayerBus";
 import { AppStoreProvider, useAppStore } from "@/stores/AppStore";
 
 const isDedicatedPlayerWindow =
@@ -25,6 +27,14 @@ const MainShell: React.FC = () => {
     activePlayerSession,
     setActivePlayerSession,
   } = useAppStore();
+
+  const [mobileSession, setMobileSession] = useState<MobilePlayerSession | null>(() =>
+    mobilePlayerBus.getSession(),
+  );
+
+  useEffect(() => {
+    return mobilePlayerBus.subscribe(setMobileSession);
+  }, []);
 
   const isEmbeddedPlayerActive = Boolean(
     activePlayerSession && activePlayerSession.playerMode === "embedded_osd",
@@ -71,6 +81,18 @@ const MainShell: React.FC = () => {
 
   if (isDedicatedPlayerWindow) {
     return <PlayerOsdView />;
+  }
+
+  if (mobileSession) {
+    return (
+      <MobileVideoPlayer
+        session={mobileSession}
+        onExit={() => {
+          mobilePlayerBus.close();
+          setActivePlayerSession(null);
+        }}
+      />
+    );
   }
 
   if (activePlayerSession && activePlayerSession.playerMode === "embedded_osd") {

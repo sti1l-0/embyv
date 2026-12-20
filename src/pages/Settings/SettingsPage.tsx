@@ -48,6 +48,7 @@ import { openPath, openUrl } from "@tauri-apps/plugin-opener";
 import { configApi, systemApi } from "@/services";
 import { useAppStore } from "@/stores/AppStore";
 import { cn, formatBytes } from "@/lib/format";
+import { isMobilePlatform } from "@/lib/platform";
 import {
   DEFAULT_DANMAKU_SETTINGS,
   DEFAULT_SHORTCUT_SETTINGS,
@@ -674,17 +675,22 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
           )
         : null;
 
+  const isMobile = isMobilePlatform();
+  const visibleSidebarItems = isMobile
+    ? SIDEBAR_ITEMS.filter((item) => item.key !== "external_player")
+    : SIDEBAR_ITEMS;
+
   return (
     <div className="grid h-full w-full grid-cols-[220px_minmax(0,1fr)] overflow-hidden bg-[#0B1118] text-[#F5F7FA] select-none">
       {/* Fixed 220px Left Navigation Sidebar (`DESIGN_SPEC_MVP.md` §2.6 + `53_settings_danmaku.png`) */}
-      <aside className="w-[220px] overflow-y-auto px-[18px] pt-2 pb-6">
+      <aside className="w-[220px] overflow-y-auto px-[18px] pt-[calc(4.5rem+env(safe-area-inset-top))] pb-6">
         {(["通用", "播放器", "关于"] as const).map((group) => (
           <div key={group} className="mb-2">
             <div className="px-4 pt-3.5 pb-1.5 text-[11.5px] font-medium text-white/42">
               {group}
             </div>
             <div className="space-y-1">
-              {SIDEBAR_ITEMS.filter((item) => item.group === group).map(
+              {visibleSidebarItems.filter((item) => item.group === group).map(
                 (item) => {
                   const active = section === item.key;
                   return (
@@ -717,7 +723,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
       </aside>
 
       {/* Right Content Column */}
-      <main className="overflow-y-auto pt-1.5 pr-9 pb-12 pl-6">
+      <main className="overflow-y-auto pt-[calc(4.5rem+env(safe-area-inset-top))] pr-9 pb-12 pl-6">
         <div className="max-w-[960px]">
           <div className="mb-4 flex items-center justify-between gap-4">
             <h1 className="text-[22px] font-bold leading-[1.3] text-[#F5F7FA]">
@@ -784,24 +790,26 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
               </SettingsCard>
 
               <SettingsCard>
-                <SettingsRow
-                  icon={<Monitor className="h-[18px] w-[18px]" />}
-                  title="关闭时最小化到托盘"
-                  description="关闭主界面时将程序最小化到系统托盘（左键托盘图标恢复主界面，右键托盘菜单可控制播放或彻底退出）"
-                >
-                  <MonochromeSwitch
-                    checked={settings.general.minimizeToTray}
-                    onChange={(minimizeToTray) => {
-                      patchGeneral({ minimizeToTray });
-                      showNotice(
-                        minimizeToTray
-                          ? "已开启：关闭窗口时将最小化驻留至系统托盘"
-                          : "已关闭：点击关闭按钮将直接退出程序",
-                      );
-                    }}
-                    ariaLabel="关闭时最小化到托盘"
-                  />
-                </SettingsRow>
+                {!isMobile && (
+                  <SettingsRow
+                    icon={<Monitor className="h-[18px] w-[18px]" />}
+                    title="关闭时最小化到托盘"
+                    description="关闭主界面时将程序最小化到系统托盘（左键托盘图标恢复主界面，右键托盘菜单可控制播放或彻底退出）"
+                  >
+                    <MonochromeSwitch
+                      checked={settings.general.minimizeToTray}
+                      onChange={(minimizeToTray) => {
+                        patchGeneral({ minimizeToTray });
+                        showNotice(
+                          minimizeToTray
+                            ? "已开启：关闭窗口时将最小化驻留至系统托盘"
+                            : "已关闭：点击关闭按钮将直接退出程序",
+                        );
+                      }}
+                      ariaLabel="关闭时最小化到托盘"
+                    />
+                  </SettingsRow>
+                )}
 
                 <SettingsRow
                   icon={<RotateCcw className="h-[18px] w-[18px]" />}
