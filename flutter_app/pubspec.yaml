@@ -1,0 +1,28 @@
+name: embyv_flutter
+description: Embyv — Dark-theme Emby + libmpv Cross-Platform Desktop & Mobile Media Client (Flutter + media_kit)
+publish_to: "none"
+version: 0.4.0+1
+
+environment:
+  sdk: ">=3.4.0 <4.0.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  cupertino_icons: ^1.0.8
+  http: ^1.2.2
+  shared_preferences: ^2.3.3
+  media_kit: ^1.1.11
+  media_kit_video: ^1.2.5
+  media_kit_libs_video: ^1.0.5
+  window_manager: ^0.4.3
+  xml: ^6.5.0
+  file_picker: ^8.1.4
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^5.0.0
+
+flutter:
+  uses-material-design: true
