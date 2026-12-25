@@ -1,0 +1,56 @@
+name: Build Flutter Windows
+
+on:
+  push:
+    branches:
+      - flutter
+    paths:
+      - "flutter_app/**"
+      - ".github/workflows/flutter-windows.yml"
+  workflow_dispatch:
+
+jobs:
+  build-windows:
+    name: Windows x64 Release
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Print Flutter version
+        run: flutter --version
+
+      - name: Install dependencies
+        working-directory: flutter_app
+        shell: pwsh
+        run: |
+          Remove-Item -Path pubspec.lock -ErrorAction SilentlyContinue
+          flutter pub get
+
+      - name: Build Windows release
+        working-directory: flutter_app
+        run: flutter build windows --release
+
+      - name: Package portable zip
+        working-directory: flutter_app
+        shell: pwsh
+        run: |
+          $releaseDir = "build/windows/x64/runner/Release"
+          if (-not (Test-Path $releaseDir)) {
+            throw "Release directory not found: $releaseDir"
+          }
+          Compress-Archive -Path "$releaseDir/*" -DestinationPath "Embyv-Flutter-Windows-x64.zip" -Force
+
+      - name: Upload Windows artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Embyv-Flutter-Windows-x64
+          path: flutter_app/Embyv-Flutter-Windows-x64.zip
+          retention-days: 30
